@@ -45,7 +45,7 @@ namespace NewLife.TDengine.Protocol
         /// <summary>加密算法</summary>
         public Byte Encrypt { get; set; }
 
-        /// <summary>事务编号。请求组响应一致</summary>
+        /// <summary>事务编号。请求方递增，响应与请求一致</summary>
         public UInt16 TranscationId { get; set; }
 
         /// <summary>唯一连接编号。请求组响应一致</summary>

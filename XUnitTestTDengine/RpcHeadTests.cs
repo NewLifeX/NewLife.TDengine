@@ -68,13 +68,16 @@ namespace XUnitTestTDengine
             Assert.True(msg.TranscationId > 0);
             Assert.True(msg.LinkUid > 0);
             Assert.True(msg.Ahandle > 0);
+            XTrace.WriteLine("TranscationId: {0}", msg.TranscationId);
+            XTrace.WriteLine("LinkUid: {0}", msg.LinkUid);
+            XTrace.WriteLine("Ahandle: {0}", msg.Ahandle);
 
             Assert.NotEqual(0, (Int32)msg.SourceId);
             //Assert.Equal(0, (Int32)msg.DestId);
             Assert.Equal(0, (Int32)msg.DestIp);
 
-            XTrace.WriteLine("SourceId: {0}", msg.SourceId);
-            XTrace.WriteLine("DestId: {0}", msg.DestId);
+            //XTrace.WriteLine("SourceId: {0}", msg.SourceId);
+            //XTrace.WriteLine("DestId: {0}", msg.DestId);
             //XTrace.WriteLine("DestIp: {0}", msg.DestIp);
             //var ip = new IPAddress(msg.DestIp);
             //XTrace.WriteLine("ip: {0}", ip);
@@ -92,6 +95,8 @@ namespace XUnitTestTDengine
             Assert.Equal(0, msg.Port);
 
             XTrace.WriteLine("Type: {0}", msg.Type);
+            //XTrace.WriteLine(msg.Payload?.ToStr());
+
             XTrace.WriteLine(" ");
         }
 
