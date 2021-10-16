@@ -2,10 +2,12 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using NewLife;
+using NewLife.Log;
 using NewLife.TDengine.Protocol;
 using Xunit;
 
@@ -48,6 +50,8 @@ namespace XUnitTestTDengine
         [InlineData("query_rsp4.bin")]
         public void Read(String name)
         {
+            XTrace.WriteLine("Read {0}", name);
+
             var buf = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + name)?.ReadBytes();
             Assert.NotNull(buf);
             Assert.True(buf.Length > 0);
@@ -69,19 +73,33 @@ namespace XUnitTestTDengine
             //Assert.Equal(0, (Int32)msg.DestId);
             Assert.Equal(0, (Int32)msg.DestIp);
 
+            XTrace.WriteLine("SourceId: {0}", msg.SourceId);
+            XTrace.WriteLine("DestId: {0}", msg.DestId);
+            //XTrace.WriteLine("DestIp: {0}", msg.DestIp);
+            //var ip = new IPAddress(msg.DestIp);
+            //XTrace.WriteLine("ip: {0}", ip);
+
             if (name.Contains("_rsp") || name.Contains("_response"))
+            {
                 Assert.Empty(msg.Username);
+            }
             else
+            {
                 Assert.Equal("root", msg.Username);
+            }
 
             //Assert.Equal(6030, msg.Port);
+            Assert.Equal(0, msg.Port);
+
+            XTrace.WriteLine("Type: {0}", msg.Type);
+            XTrace.WriteLine(" ");
         }
 
         [Theory]
         [InlineData("connect_request.bin", "connect_response.bin")]
         [InlineData("createtable_request.bin", "createtable_response.bin")]
         [InlineData("query_req1.bin", "query_rsp1.bin")]
-        public void ReadTranscation(String request, String response)
+        public void Pair(String request, String response)
         {
             var buf1 = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + request)?.ReadBytes();
             var buf2 = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + response)?.ReadBytes();
@@ -91,12 +109,16 @@ namespace XUnitTestTDengine
             Assert.True(rs);
 
             var rsp = new RpcHead();
-            var rs2 = req.Read(new MemoryStream(buf1));
+            var rs2 = rsp.Read(new MemoryStream(buf2));
             Assert.True(rs2);
 
-            //Assert.Equal(req.TranscationId, rsp.TranscationId);
-            Assert.NotEqual(0, req.TranscationId);
-            Assert.Equal(0, rsp.TranscationId);
+            Assert.Equal(req.TranscationId, rsp.TranscationId);
+            Assert.Equal(req.LinkUid, rsp.LinkUid);
+            Assert.Equal(req.Ahandle, rsp.Ahandle);
+
+            Assert.Equal(req.SourceId, rsp.DestId);
+            //Assert.Equal(0, (Int32)req.DestId);
+            //Assert.NotEqual(0, (Int32)rsp.SourceId);
         }
     }
 }

@@ -45,27 +45,32 @@ namespace NewLife.TDengine.Protocol
         /// <summary>加密算法</summary>
         public Byte Encrypt { get; set; }
 
-        /// <summary>事务编号</summary>
+        /// <summary>事务编号。请求组响应一致</summary>
         public UInt16 TranscationId { get; set; }
 
-        /// <summary>唯一连接编号</summary>
+        /// <summary>唯一连接编号。请求组响应一致</summary>
         public UInt32 LinkUid { get; set; }
 
+        /// <summary>客户端句柄。请求组响应一致</summary>
         public UInt64 Ahandle { get; set; }
 
+        /// <summary>来源编号。我是谁，连接列表中的编号，取对方目标编号</summary>
         public UInt32 SourceId { get; set; }
 
+        /// <summary>目标编号。发给谁，连接列表中的编号，取对方来源编号</summary>
         public UInt32 DestId { get; set; }
 
+        /// <summary>目标IP。未发现使用</summary>
         public UInt32 DestIp { get; set; }
 
+        /// <summary>用户名</summary>
         public String Username { get; set; }
 
+        /// <summary>端口</summary>
         public UInt16 Port { get; set; }
 
-        public Byte Reserved { get; set; }
-
-        public Byte Type { get; set; }
+        /// <summary>消息类型</summary>
+        public MsgType Type { get; set; }
 
         public Int32 Length { get; set; }
 
@@ -112,9 +117,9 @@ namespace NewLife.TDengine.Protocol
             Port = reader.ReadUInt16();
 
             reader.ReadByte();
-            Type = reader.ReadByte();
+            Type = (MsgType)reader.ReadByte();
 
-            var len = reader.ReadInt32();
+            var len = (Int32)reader.ReadBytes(4).ToUInt32(0, true);
 
             MsgVersion = reader.ReadUInt32();
             Code = reader.ReadInt32();
@@ -152,6 +157,8 @@ namespace NewLife.TDengine.Protocol
             if (buf.Length < 24) writer.Write(new Byte[24 - buf.Length]);
 
             writer.Write(Port);
+            writer.Write((Byte)0);
+            writer.Write((Byte)Type);
 
             return true;
         }
