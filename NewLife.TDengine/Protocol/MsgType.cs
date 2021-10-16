@@ -10,15 +10,27 @@ namespace NewLife.TDengine.Protocol
     public enum MsgType
     {
         Null = 0,
+
+        /// <summary>添删改</summary>
         Submit,
+        /// <summary>添删改响应</summary>
+        SubmitResponse,
+        /// <summary>查询</summary>
         Query,
+        /// <summary>查询响应</summary>
+        QueryResponse,
+        /// <summary>获取结果</summary>
         Fetch,
+        /// <summary>获取结果响应</summary>
+        FetchResponse,
         UpdateTagVal,
+        UpdateTagValResponse,
         Dummy1,
         Dummy2,
         Dummy3,
 
-        Connect = 22,
+        Connect = 43,
+        ConnectResponse,
         CreateAcct,
         AlterAcct,
         DropAcct,
@@ -34,10 +46,16 @@ namespace NewLife.TDengine.Protocol
         UseDb,
         AlterDb,
 
-        CreateTable = 58,
+        CreateTable = 75,
+        CreateTableResponse,
         DropTable,
+        DropTableResponse,
         AlterTable,
-        TableMeta,
+        AlterTableResponse,
+        TableMeta = 81,
+        TableMetaResponse,
+        MultiTableMeta = 88,
+        MultiTableMetaResponse,
 
         HeartBeat = 72,
     }

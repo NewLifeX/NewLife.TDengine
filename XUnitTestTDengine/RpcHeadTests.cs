@@ -48,6 +48,8 @@ namespace XUnitTestTDengine
         [InlineData("query_rsp3.bin")]
         [InlineData("query_req4.bin")]
         [InlineData("query_rsp4.bin")]
+        [InlineData("supertable_req1.bin")]
+        [InlineData("supertable_rsp1.bin")]
         public void Read(String name)
         {
             XTrace.WriteLine("Read {0}", name);
@@ -68,9 +70,9 @@ namespace XUnitTestTDengine
             Assert.True(msg.TranscationId > 0);
             Assert.True(msg.LinkUid > 0);
             Assert.True(msg.Ahandle > 0);
-            XTrace.WriteLine("TranscationId: {0}", msg.TranscationId);
-            XTrace.WriteLine("LinkUid: {0}", msg.LinkUid);
-            XTrace.WriteLine("Ahandle: {0}", msg.Ahandle);
+            //XTrace.WriteLine("TranscationId: {0}", msg.TranscationId);
+            //XTrace.WriteLine("LinkUid: {0}", msg.LinkUid);
+            //XTrace.WriteLine("Ahandle: {0}", msg.Ahandle);
 
             Assert.NotEqual(0, (Int32)msg.SourceId);
             //Assert.Equal(0, (Int32)msg.DestId);
@@ -104,6 +106,7 @@ namespace XUnitTestTDengine
         [InlineData("connect_request.bin", "connect_response.bin")]
         [InlineData("createtable_request.bin", "createtable_response.bin")]
         [InlineData("query_req1.bin", "query_rsp1.bin")]
+        [InlineData("supertable_req1.bin", "supertable_rsp1.bin")]
         public void Pair(String request, String response)
         {
             var buf1 = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + request)?.ReadBytes();

@@ -42,4 +42,9 @@
     <EmbeddedResource Include="..\Doc\protocols\query_rsp4.bin" Link="protocols\query_rsp4.bin" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\Doc\protocols\supertable_req1.bin" Link="protocols\supertable_req1.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\supertable_rsp1.bin" Link="protocols\supertable_rsp1.bin" />
+  </ItemGroup>
+
 </Project>
