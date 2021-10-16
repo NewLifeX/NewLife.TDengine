@@ -23,4 +23,23 @@
     <ProjectReference Include="..\NewLife.TDengine\NewLife.TDengine.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="protocols\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\Doc\protocols\connect_request.bin" Link="protocols\connect_request.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\connect_response.bin" Link="protocols\connect_response.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\createtable_request.bin" Link="protocols\createtable_request.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\createtable_response.bin" Link="protocols\createtable_response.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_req1.bin" Link="protocols\query_req1.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_req2.bin" Link="protocols\query_req2.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_req3.bin" Link="protocols\query_req3.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_req4.bin" Link="protocols\query_req4.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_rsp1.bin" Link="protocols\query_rsp1.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_rsp2.bin" Link="protocols\query_rsp2.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_rsp3.bin" Link="protocols\query_rsp3.bin" />
+    <EmbeddedResource Include="..\Doc\protocols\query_rsp4.bin" Link="protocols\query_rsp4.bin" />
+  </ItemGroup>
+
 </Project>

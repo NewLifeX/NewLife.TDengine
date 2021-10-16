@@ -1,4 +1,9 @@
-RocketMQ，支持`.Net Framework/.netstandard/Mono`。
+纯托管轻量级TDengine客户端，支持创建表、查询数据、修改数据等核心功能！商用版本，禁止未经授权使用！  
+
+## 协议解析
+Wireshark抓包6030端口，连接、创建表等操作，经UDP在主节点完成，添删改查操作经TCP在数据节点完成。  
+抓取到的数据包，经 ctrl+shift+x 导出，保存到 doc\protocols 目录，跑单元测试 MessageTests 解析。  
+
 
 ## 新生命开源项目矩阵
 各项目默认支持net4.5/net4.0/netstandard2.0  
@@ -32,8 +37,3 @@ RocketMQ，支持`.Net Framework/.netstandard/Mono`。
 |           [XCoder](https://github.com/NewLifeX/XCoder)           | 2006  | 维护中 |     √     | 码神工具，开发者必备                                |
 |        [XTemplate](https://github.com/NewLifeX/XTemplate)        | 2008  | 维护中 |     √     | 模版引擎，T4(Text Template)语法                     |
 |       [X组件 .NET2.0](https://github.com/NewLifeX/X_NET20)       | 2002  | 存档中 |  .NET2.0  | 日志、网络、RPC、序列化、缓存、Windows服务、多线程  |
-
-#### 新生命开发团队
-网站：http://www.NewLifeX.com
-博客：https://nnhy.cnblogs.com
-QQ群：1600800

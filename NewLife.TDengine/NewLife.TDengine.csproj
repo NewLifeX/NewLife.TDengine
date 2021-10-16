@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net45;netstandard2.0;net40;net5.0</TargetFrameworks>
     <AssemblyTitle>TDengine客户端</AssemblyTitle>
-    <Description>纯托管轻量级TDengine客户端，支持创建表、查询数据、修改数据等核心功能！商用版本，禁止未经授权使用</Description>
+    <Description>纯托管轻量级TDengine客户端，支持创建表、查询数据、修改数据等核心功能！商用版本，禁止未经授权使用！</Description>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2021 NewLife</Copyright>
     <Version>1.0.2021.1016</Version>
