@@ -128,5 +128,25 @@ namespace XUnitTestTDengine
             //Assert.Equal(0, (Int32)req.DestId);
             //Assert.NotEqual(0, (Int32)rsp.SourceId);
         }
+
+        [Fact]
+        public void TestConnect()
+        {
+            var buf = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols.connect_request.bin")?.ReadBytes();
+            var msg = new RpcHead();
+            var rs = msg.Read(new MemoryStream(buf));
+            Assert.True(rs);
+            Assert.Equal(MsgType.Connect, msg.Type);
+
+            var cm = new ConnectMsg();
+            rs = cm.Read(msg.Payload.GetStream(), null);
+            Assert.True(rs);
+
+            Assert.Equal("2.2.0.5", cm.ClientVersion);
+            Assert.Equal("", cm.MsgVersion);
+            Assert.Equal("db", cm.Db);
+            Assert.Equal(@"D:\X\Src\BinXCodeTest\ne", cm.AppName);
+            //Assert.Equal(0, cm.ProcessId);
+        }
     }
 }

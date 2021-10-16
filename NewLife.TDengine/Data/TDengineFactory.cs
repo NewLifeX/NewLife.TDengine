@@ -1,4 +1,7 @@
 ﻿using System.Data.Common;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("XUnitTestTDengine")]
 
 namespace NewLife.TDengine.Data
 {
