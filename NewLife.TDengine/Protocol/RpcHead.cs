@@ -30,7 +30,7 @@ using NewLife.Serialization;
 namespace NewLife.TDengine.Protocol
 {
     /// <summary>消息</summary>
-    public class Message : IAccessor
+    public class RpcHead : IAccessor
     {
         #region 属性
         /// <summary>版本</summary>

@@ -11,7 +11,7 @@ using Xunit;
 
 namespace XUnitTestTDengine
 {
-    public class MessageTests
+    public class RpcHeadTests
     {
         [Fact]
         public void Test1()
@@ -52,7 +52,7 @@ namespace XUnitTestTDengine
             Assert.NotNull(buf);
             Assert.True(buf.Length > 0);
 
-            var msg = new Message();
+            var msg = new RpcHead();
             var rs = msg.Read(new MemoryStream(buf));
             Assert.True(rs);
 
@@ -77,7 +77,6 @@ namespace XUnitTestTDengine
             //Assert.Equal(6030, msg.Port);
         }
 
-
         [Theory]
         [InlineData("connect_request.bin", "connect_response.bin")]
         [InlineData("createtable_request.bin", "createtable_response.bin")]
@@ -87,11 +86,11 @@ namespace XUnitTestTDengine
             var buf1 = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + request)?.ReadBytes();
             var buf2 = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols." + response)?.ReadBytes();
 
-            var req = new Message();
+            var req = new RpcHead();
             var rs = req.Read(new MemoryStream(buf1));
             Assert.True(rs);
 
-            var rsp = new Message();
+            var rsp = new RpcHead();
             var rs2 = req.Read(new MemoryStream(buf1));
             Assert.True(rs2);
 
