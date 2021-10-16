@@ -28,11 +28,12 @@ namespace NewLife.TDengine.Protocol
         {
             var reader = context as BinaryReader ?? new BinaryReader(stream);
 
-            ClientVersion = reader.ReadBytes(12).ToStr().TrimEnd('\0');
-            MsgVersion = reader.ReadBytes(12).ToStr().TrimEnd('\0');
-            Db = reader.ReadBytes(11 + 33 + 193).ToStr().TrimEnd('\0');
-            AppName = reader.ReadBytes(24).ToStr().TrimEnd('\0');
-            ProcessId = (Int32)reader.ReadBigEndianInt();
+            ClientVersion = reader.ReadString(12);
+            MsgVersion = reader.ReadString(12);
+            Db = reader.ReadString(11 + 33 + 193);
+            AppName = reader.ReadString(28);
+            ProcessId = reader.ReadInt32();
+            //ProcessId = (Int32)reader.ReadBigEndianInt();
 
             return true;
         }
@@ -41,10 +42,10 @@ namespace NewLife.TDengine.Protocol
         {
             var writer = context as BinaryWriter ?? new BinaryWriter(stream);
 
-            writer.Write(ClientVersion.PadRight(12 - ClientVersion.Length, '\0'));
-            writer.Write(MsgVersion.PadRight(12 - MsgVersion.Length, '\0'));
-            writer.Write(Db.PadRight(11 + 33 + 193 - Db.Length, '\0'));
-            writer.Write(AppName.PadRight(24 - AppName.Length, '\0'));
+            writer.WriteString(ClientVersion, 12);
+            writer.WriteString(MsgVersion, 12);
+            writer.WriteString(Db, 11 + 33 + 193);
+            writer.WriteString(AppName, 28);
             writer.Write(ProcessId);
 
             return true;

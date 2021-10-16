@@ -138,15 +138,48 @@ namespace XUnitTestTDengine
             Assert.True(rs);
             Assert.Equal(MsgType.Connect, msg.Type);
 
+            var ns = msg.Payload.GetStream();
+
             var cm = new ConnectMsg();
-            rs = cm.Read(msg.Payload.GetStream(), null);
+            rs = cm.Read(ns, null);
             Assert.True(rs);
+            //Assert.Equal(ns.Length, ns.Position);
 
             Assert.Equal("2.2.0.5", cm.ClientVersion);
             Assert.Equal("", cm.MsgVersion);
             Assert.Equal("db", cm.Db);
-            Assert.Equal(@"D:\X\Src\BinXCodeTest\ne", cm.AppName);
-            //Assert.Equal(0, cm.ProcessId);
+            Assert.Equal(@"D:\X\Src\BinXCodeTest\net5.0", cm.AppName);
+            Assert.Equal(38431329, cm.ProcessId);
+        }
+
+        [Fact]
+        public void TestConnectResponse()
+        {
+            var buf = Assembly.GetExecutingAssembly().GetManifestResourceStream(GetType(), "protocols.connect_response.bin")?.ReadBytes();
+            var msg = new RpcHead();
+            var rs = msg.Read(new MemoryStream(buf));
+            Assert.True(rs);
+            Assert.Equal(MsgType.ConnectResponse, msg.Type);
+
+            var ns = msg.Payload.GetStream();
+
+            var cm = new ConnectResponse();
+            rs = cm.Read(ns, null);
+            Assert.True(rs);
+            //Assert.Equal(ns.Length, ns.Position);
+
+            Assert.Equal("0", cm.AcctId);
+            Assert.Equal("2.2.0.5", cm.ServerVersion);
+            Assert.Equal("a5de81c1-1f91-49fe-b783-072b45bd9c67", cm.ClusterId);
+            Assert.Equal(1, cm.WriteAuth);
+            Assert.Equal(1, cm.SuperAuth);
+            Assert.Equal(0x01010000, cm.ConnectId);
+
+            var eps = cm.EpSet;
+            Assert.Equal(0, eps.InUse);
+            Assert.Equal(0, eps.NumOfEps);
+            Assert.Equal(6030, eps.Ports[0]);
+            Assert.Equal("gz01.newlifex.com\06030", eps.Fqdns[0]);
         }
     }
 }
