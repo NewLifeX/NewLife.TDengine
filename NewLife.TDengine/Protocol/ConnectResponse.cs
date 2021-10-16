@@ -9,7 +9,7 @@ using NewLife.Serialization;
 namespace NewLife.TDengine.Protocol
 {
     /// <summary>连接响应</summary>
-    internal class ConnectResponse : IAccessor
+    public class ConnectResponse : IAccessor
     {
         #region 属性
         public String AcctId { get; set; }

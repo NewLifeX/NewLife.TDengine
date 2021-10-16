@@ -66,6 +66,7 @@ namespace XUnitTestTDengine
             Assert.Equal(0, msg.Compression);
             //Assert.Equal(1, msg.Security);
             Assert.Equal(0, msg.Encrypt);
+            XTrace.WriteLine("Security: {0}", msg.Security);
 
             Assert.True(msg.TranscationId > 0);
             Assert.True(msg.LinkUid > 0);
@@ -98,6 +99,12 @@ namespace XUnitTestTDengine
 
             XTrace.WriteLine("Type: {0}", msg.Type);
             //XTrace.WriteLine(msg.Payload?.ToStr());
+
+            if (msg.Timestamp > 0)
+            {
+                var dt = msg.Timestamp.ToDateTime();
+                if (dt.Year > 2000) Assert.Equal("2021-10-16", dt.ToString("yyyy-MM-dd"));
+            }
 
             XTrace.WriteLine(" ");
         }

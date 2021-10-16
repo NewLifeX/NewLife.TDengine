@@ -32,5 +32,9 @@ namespace NewLife.TDengine.Protocol
         public static UInt32 ReadBigEndianInt(this BinaryReader reader) => reader.ReadBytes(4).ToUInt32(0, false);
 
         public static UInt16 ReadBigEndianShort(this BinaryReader reader) => reader.ReadBytes(2).ToUInt16(0, false);
+
+        public static void WriteBigEndian(this BinaryWriter writer, Int32 value) => writer.Write(value.GetBytes(false));
+
+        public static void WriteBigEndian(this BinaryWriter writer, UInt16 value) => writer.Write(value.GetBytes(false));
     }
 }

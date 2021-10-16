@@ -9,10 +9,10 @@ using NewLife.Net.Handlers;
 namespace NewLife.TDengine.Protocol
 {
     /// <summary>编码器</summary>
-    class MqCodec : MessageCodec<Command>
+    class TdCodec : MessageCodec<Command>
     {
         /// <summary>实例化编码器</summary>
-        public MqCodec() => UserPacket = false;
+        public TdCodec() => UserPacket = false;
 
         /// <summary>编码</summary>
         /// <param name="context"></param>
@@ -75,7 +75,7 @@ namespace NewLife.TDengine.Protocol
         {
             return request is Command req && req.Header != null &&
                 response is Command res && res.Header != null &&
-                req.Header.Opaque == res.Header.Opaque;
+                req.Header.TranscationId == res.Header.TranscationId;
         }
     }
 }

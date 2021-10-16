@@ -53,8 +53,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="ClusterClient.cs" />
-    <Compile Remove="NameClient.cs" />
     <Compile Remove="Protocol\SendStatus.cs" />
   </ItemGroup>
 

@@ -14,7 +14,7 @@ namespace NewLife.TDengine.Protocol
     {
         #region 属性
         /// <summary>头部</summary>
-        public Header Header { get; set; }
+        public RpcHead Header { get; set; }
 
         /// <summary>主体</summary>
         public Packet Payload { get; set; }
@@ -22,7 +22,7 @@ namespace NewLife.TDengine.Protocol
 
         #region 扩展属性
         /// <summary>是否响应</summary>
-        public Boolean Reply => Header != null && ((Header.Flag & 1) == 1);
+        public Boolean Reply => Header != null && (((Int32)Header.Type & 1) == 0);
 
         /// <summary></summary>
         public Boolean OneWay => throw new NotImplementedException();
@@ -38,29 +38,13 @@ namespace NewLife.TDengine.Protocol
         /// <returns></returns>
         public Boolean Read(Stream stream, Object context = null)
         {
-            var bn = new Binary
-            {
-                Stream = stream,
-                IsLittleEndian = false,
-            };
-
             try
             {
-                var len = bn.Read<Int32>();
-                if (len < 4 || len > 4 * 1024 * 1024) return false;
+                var msg = new RpcHead();
+                if (!msg.Read(stream, context)) return false;
 
-                // 读取头部
-                var hlen = bn.Read<Int32>();
-                if (hlen <= 0 || hlen > 8 * 1024) return false;
-
-                var json = bn.ReadBytes(hlen).ToStr();
-                Header = json.ToJsonEntity<Header>();
-
-                //  读取主体
-                if (len > 4 + hlen)
-                {
-                    Payload = bn.ReadBytes(len - 4 - hlen);
-                }
+                Header = msg;
+                Payload = msg.Payload;
             }
             catch
             {
@@ -71,48 +55,16 @@ namespace NewLife.TDengine.Protocol
             return true;
         }
 
-        /// <summary>读取Body作为Json返回</summary>
-        /// <returns></returns>
-        public IDictionary<String, Object> ReadBodyAsJson()
-        {
-            var pk = Payload;
-            if (pk == null || pk.Total == 0) return null;
-
-            return new JsonParser(pk.ToStr()).Decode() as IDictionary<String, Object>;
-        }
-
         /// <summary>写入命令到数据流</summary>
         /// <param name="stream"></param>
         /// <param name="context"></param>
         /// <returns></returns>
         public Boolean Write(Stream stream, Object context = null)
         {
-            // 计算头部
-            //var json = Header.ToJson();
-            var json = JsonWriter.ToJson(Header, false, false, false);
-            var hs = json.GetBytes();
-            var pk = Payload;
+            var msg = Header;
+            if (msg.Payload == null) msg.Payload = Payload;
 
-            // 计算长度
-            var len = 4 + hs.Length;
-            if (pk != null) len += pk.Total;
-
-            // 写入总长度
-            var bn = new Binary
-            {
-                Stream = stream,
-                IsLittleEndian = false,
-            };
-            bn.Write(len);
-
-            // 写入头部
-            bn.Write(hs.Length);
-            stream.Write(hs);
-
-            // 写入主体
-            if (pk != null && pk.Total > 0) pk.CopyTo(stream);
-
-            return true;
+            return msg.Write(stream, context);
         }
 
         /// <summary>命令转字节数组</summary>
@@ -130,12 +82,21 @@ namespace NewLife.TDengine.Protocol
         /// <returns></returns>
         public IMessage CreateReply()
         {
-            if (Header == null || Reply || Header.Flag == 2) throw new Exception("不能创建响应命令");
+            if (Header == null || Reply) throw new Exception("不能创建响应命令");
 
-            var head = new Header
+            var msg = Header;
+            var head = new RpcHead
             {
-                Flag = 1,
-                Opaque = Header.Opaque,
+                Version = msg.Version,
+
+                TranscationId = msg.TranscationId,
+                LinkUid = msg.LinkUid,
+                Ahandle = msg.Ahandle,
+
+                SourceId = msg.DestId,
+                DestId = msg.SourceId,
+
+                Type = msg.Type + 1,
             };
 
             var cmd = new Command
@@ -159,27 +120,18 @@ namespace NewLife.TDengine.Protocol
 
             var sb = Pool.StringBuilder.Get();
             // 请求与响应
-            if ((h.Flag & 1) == 1)
+            if (Reply)
             {
                 sb.Append('#');
-                //sb.Append((ResponseCode)h.Code);
+                sb.Append(Header.Type + "");
             }
             else
             {
-                //sb.Append((RequestCode)h.Code);
+                sb.Append(Header?.Type + "");
             }
 
             var pk = Payload;
-            sb.AppendFormat("({0})", h.Opaque);
-
-            var ext = h.ExtFields;
-            if (ext != null && ext.Count > 0) sb.AppendFormat("<{0}>", ext.ToJson());
-
-            if (pk != null && pk.Total > 0)
-            {
-                sb.AppendFormat("[{0}]", pk.Total);
-                sb.Append(pk.ToStr(null, 0, 256));
-            }
+            sb.AppendFormat("[{0}]", Payload?.Total);
 
             return sb.Put(true);
         }

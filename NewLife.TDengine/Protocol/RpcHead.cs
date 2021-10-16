@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Security.Cryptography;
 using NewLife.Data;
 using NewLife.Serialization;
 
@@ -34,7 +35,7 @@ namespace NewLife.TDengine.Protocol
     {
         #region 属性
         /// <summary>版本</summary>
-        public Byte Version { get; set; }
+        public Byte Version { get; set; } = 1;
 
         /// <summary>压缩。1为lz4</summary>
         public Byte Compression { get; set; }
@@ -72,13 +73,29 @@ namespace NewLife.TDengine.Protocol
         /// <summary>消息类型</summary>
         public MsgType Type { get; set; }
 
-        public Int32 Length { get; set; }
+        //public Int32 Length { get; set; }
 
+        /// <summary>消息版本</summary>
         public UInt32 MsgVersion { get; set; }
 
+        /// <summary>编码</summary>
         public Int32 Code { get; set; }
 
+        /// <summary>负载数据</summary>
         public Packet Payload { get; set; }
+
+        internal String Secret { get; set; }
+
+        /// <summary>时间戳。秒数</summary>
+        public Int32 Timestamp { get; set; }
+
+        /// <summary>签名部分。16字节MD5签名，md5(key+data+key)</summary>
+        public Packet Digest { get; set; }
+        #endregion
+
+        #region 扩展属性
+        /// <summary>是否响应</summary>
+        public Boolean Reply => ((Int32)Type & 1) == 0;
         #endregion
 
         #region 构造
@@ -104,27 +121,37 @@ namespace NewLife.TDengine.Protocol
             Security = (Byte)((b & 0b00011100) >> 2);
             Encrypt = (Byte)((b & 0b11100000) >> 5);
 
-            TranscationId = reader.ReadUInt16();
+            TranscationId = reader.ReadBigEndianShort();
             LinkUid = reader.ReadUInt32();
             Ahandle = reader.ReadUInt64();
 
-            SourceId = reader.ReadUInt32();
-            DestId = reader.ReadUInt32();
+            SourceId = reader.ReadBigEndianInt();
+            DestId = reader.ReadBigEndianInt();
             DestIp = reader.ReadUInt32();
 
-            Username = reader.ReadBytes(24).ToStr().Trim('\0');
+            Username = reader.ReadString(24);
 
             Port = reader.ReadUInt16();
 
             reader.ReadByte();
             Type = (MsgType)reader.ReadByte();
 
-            var len = (Int32)reader.ReadBytes(4).ToUInt32(0, true);
+            var len = (Int32)reader.ReadBigEndianInt() - 68;
 
             MsgVersion = reader.ReadUInt32();
             Code = reader.ReadInt32();
 
-            if (len >= 0) Payload = reader.ReadBytes(len);
+            if (len >= 0)
+            {
+                len -= 20;
+                if (len >= 0) Payload = reader.ReadBytes(len);
+
+                if (reader.BaseStream.Position < reader.BaseStream.Length)
+                {
+                    Timestamp = (Int32)reader.ReadBigEndianInt();
+                    Digest = reader.ReadBytes(16);
+                }
+            }
 
             return true;
         }
@@ -136,6 +163,7 @@ namespace NewLife.TDengine.Protocol
         public Boolean Write(Stream stream, Object context = null)
         {
             var writer = context as BinaryWriter ?? new BinaryWriter(stream);
+            var start = stream.Position;
 
             var b = (Version & 0b00001111) | (Compression << 4) & 0b11110000;
             writer.Write((Byte)b);
@@ -143,22 +171,42 @@ namespace NewLife.TDengine.Protocol
             b = (Security << 2) & 0b00011100 | (Encrypt << 5) & 0b11100000;
             writer.Write((Byte)b);
 
-            writer.Write(TranscationId);
+            writer.WriteBigEndian(TranscationId);
             writer.Write(LinkUid);
             writer.Write(Ahandle);
 
-            writer.Write(SourceId);
-            writer.Write(DestId);
+            writer.WriteBigEndian((Int32)SourceId);
+            writer.WriteBigEndian((Int32)DestId);
             writer.Write(DestIp);
 
-            var str = Username.Substring(0, 24);
-            var buf = str.GetBytes();
-            writer.Write(buf);
-            if (buf.Length < 24) writer.Write(new Byte[24 - buf.Length]);
+            writer.WriteString(Username, 24);
 
             writer.Write(Port);
             writer.Write((Byte)0);
             writer.Write((Byte)Type);
+
+            var body = Payload;
+            var len = 68;
+            if (body != null) len += body.Total;
+            len += 20;
+            writer.WriteBigEndian(len);
+            writer.Write(MsgVersion);
+            writer.Write(Code);
+
+            if (body != null) body.CopyTo(writer.BaseStream);
+
+            writer.WriteBigEndian(Timestamp);
+
+            // 签名
+            var md5 = MD5.Create();
+            stream.Position = start;
+            var data = stream.ReadBytes();
+            //var dig= md5.ComputeHash(stream);
+            var key = Secret.ToHex();
+            md5.TransformBlock(key, 0, key.Length, null, 0);
+            md5.TransformBlock(data, 0, data.Length, null, 0);
+            md5.TransformFinalBlock(key, 0, key.Length);
+            writer.Write(md5.Hash);
 
             return true;
         }

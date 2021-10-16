@@ -4,7 +4,7 @@ using NewLife.Serialization;
 
 namespace NewLife.TDengine.Protocol
 {
-    internal class RpcEpSet : IAccessor
+    public class RpcEpSet : IAccessor
     {
         #region 属性
         public Byte InUse { get; set; }
