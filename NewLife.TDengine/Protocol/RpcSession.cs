@@ -7,7 +7,7 @@ namespace NewLife.TDengine.Protocol;
 /// <summary>原生 RPC 会话（TDengine 2.x）</summary>
 /// <remarks>
 /// 使用 2.x <c>SRpcHead</c> 协议直连 taosd 6030 端口。当前完成连接握手与服务端版本查询；
-/// 完整的 SQL 解析/查询协议尚未实现，TOKEN 3.x 请使用 WebSocket 或 REST 模式。
+/// 完整的 SQL 解析/查询协议尚未实现；3.x 请使用 WebSocket 或 REST 模式。
 /// </remarks>
 public sealed class RpcSession : ITdSession
 {
