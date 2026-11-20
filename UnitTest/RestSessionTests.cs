@@ -1,0 +1,68 @@
+using NewLife.TDengine;
+using NewLife.TDengine.Rest;
+
+namespace UnitTest;
+
+/// <summary>REST 响应解析测试</summary>
+public class RestSessionTests
+{
+    [Fact]
+    public void ParseQuery()
+    {
+        var json = "{\"code\":0,\"column_meta\":[[\"ts\",\"TIMESTAMP\",8],[\"v\",\"INT\",4],[\"name\",\"NCHAR\",32]],\"data\":[[\"2022-06-29T05:50:55.401Z\",42,\"abc\"]],\"rows\":1}";
+
+        var result = RestSession.ParseResponse(json);
+
+        Assert.Equal(3, result.Columns.Length);
+        Assert.Equal(TdDataType.Timestamp, result.Columns[0].DataType);
+        Assert.Equal(TdDataType.Int, result.Columns[1].DataType);
+        Assert.Equal(TdDataType.NChar, result.Columns[2].DataType);
+        Assert.Single(result.Rows);
+        Assert.Equal(DateTimeKind.Utc, ((DateTime)result.Rows[0][0]!).Kind);
+        Assert.Equal(42, result.Rows[0][1]);
+        Assert.Equal("abc", result.Rows[0][2]);
+    }
+
+    [Fact]
+    public void ParseError()
+    {
+        var ex = Assert.Throws<TDengineException>(() => RestSession.ParseResponse("{\"code\":9728,\"desc\":\"syntax error\"}"));
+        Assert.Equal(9728, ex.Code);
+        Assert.Contains("syntax error", ex.Message);
+    }
+
+    [Fact]
+    public void ParseAffected()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"affected_rows\",\"INT\",4]],\"data\":[[7]],\"rows\":1}");
+        Assert.True(result.IsUpdate);
+        Assert.Equal(7, result.AffectedRows);
+        Assert.Equal(1, result.RowCount);
+    }
+
+    [Fact]
+    public void ParseVarBinary()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"b\",\"VARBINARY\",8]],\"data\":[[\"7f8290\"]],\"rows\":1}");
+        var bytes = Assert.IsType<Byte[]>(result.Rows[0][0]);
+        Assert.Equal(new Byte[] { 0x7f, 0x82, 0x90 }, bytes);
+    }
+
+    [Fact]
+    public void ParseDecimal()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"d\",\"DECIMAL(8, 4)\",8]],\"data\":[[1.2345]],\"rows\":1}");
+        Assert.Equal(TdDataType.Decimal, result.Columns[0].DataType);
+        Assert.Equal(8, result.Columns[0].Precision);
+        Assert.Equal(4, result.Columns[0].Scale);
+        Assert.Equal(1.2345m, result.Rows[0][0]);
+    }
+
+    [Fact]
+    public void ParseEmpty()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[],\"data\":[],\"rows\":0}");
+        Assert.Equal(0, result.FieldCount);
+        Assert.Equal(0, result.RowCount);
+    }
+}
