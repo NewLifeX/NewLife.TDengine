@@ -81,7 +81,7 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST トランスポート | `POST /rest/sql[/db]`、Basic と Bearer 認証 |
-| WebSocket トランスポート | `/rest/ws`、JSON 接続、バイナリ照会、raw ブロック取得 |
+| WebSocket トランスポート | `/rest/ws`、JSON 照会 + `fetch_block` バイナリブロック |
 | 従来のネイティブ RPC | TDengine 2.x の接続ハンドシェイクとバージョン照会 |
 | パラメーター | クライアント側置換。エスケープ、日時、真偽値、バイト配列に対応 |
 | 型マッピング | BOOL、整数、浮動小数点、BINARY、NCHAR、TIMESTAMP、JSON、VARBINARY、DECIMAL、BLOB、GEOMETRY |

@@ -81,7 +81,7 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST 傳輸 | `POST /rest/sql[/db]`，支援 Basic 與 Bearer 認證 |
-| WebSocket 傳輸 | `/rest/ws`，JSON 連線 + 二進位查詢 + 原始區塊拉取 |
+| WebSocket 傳輸 | `/rest/ws`，JSON 查詢 + `fetch_block` 二進位區塊 |
 | 傳統原生 RPC | TDengine 2.x 連線握手與伺服器版本查詢 |
 | 參數 | 客戶端替換，支援跳脫、時間、布林與位元組陣列 |
 | 型別對應 | BOOL、整數、浮點、BINARY、NCHAR、TIMESTAMP、JSON、VARBINARY、DECIMAL、BLOB、GEOMETRY |

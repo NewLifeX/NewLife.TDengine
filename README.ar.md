@@ -81,7 +81,7 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | نقل REST | `POST /rest/sql[/db]` مع مصادقة Basic وBearer |
-| نقل WebSocket | `/rest/ws` واتصال JSON واستعلام ثنائي وجلب كتل raw |
+| نقل WebSocket | `/rest/ws` واستعلام JSON وكتل ثنائية عبر `fetch_block` |
 | RPC الأصلي القديم | اتصال TDengine 2.x والاستعلام عن الإصدار |
 | المعاملات | استبدال من جهة العميل مع الهروب والتواريخ والقيم المنطقية ومصفوفات البايت |
 | الأنواع | BOOL والأعداد الصحيحة والعشرية وBINARY وNCHAR وTIMESTAMP وJSON وVARBINARY وDECIMAL وBLOB وGEOMETRY |

@@ -81,7 +81,7 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST 전송 | `POST /rest/sql[/db]`, Basic 및 Bearer 인증 |
-| WebSocket 전송 | `/rest/ws`, JSON 연결, 바이너리 조회, raw 블록 가져오기 |
+| WebSocket 전송 | `/rest/ws`, JSON 조회 + `fetch_block` 바이너리 블록 |
 | 기존 네이티브 RPC | TDengine 2.x 연결 핸드셰이크와 버전 조회 |
 | 매개변수 | 클라이언트 치환, 이스케이프, 날짜, 부울, 바이트 배열 지원 |
 | 형식 매핑 | BOOL, 정수, 부동소수점, BINARY, NCHAR, TIMESTAMP, JSON, VARBINARY, DECIMAL, BLOB, GEOMETRY |

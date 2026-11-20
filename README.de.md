@@ -81,7 +81,7 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST-Transport | `POST /rest/sql[/db]`, Basic- und Bearer-Authentifizierung |
-| WebSocket-Transport | `/rest/ws`, JSON-Verbindung, binäre Abfrage und Raw-Blöcke |
+| WebSocket-Transport | `/rest/ws`, JSON-Abfrage plus `fetch_block`-Binärblöcke |
 | Klassisches natives RPC | TDengine 2.x Handshake und Versionsabfrage |
 | Parameter | Clientseitige Ersetzung mit Escaping, Zeit, Boolean und Byte-Arrays |
 | Typzuordnung | BOOL, Ganzzahlen, Gleitkomma, BINARY, NCHAR, TIMESTAMP, JSON, VARBINARY, DECIMAL, BLOB, GEOMETRY |
