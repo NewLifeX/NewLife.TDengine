@@ -1,4 +1,5 @@
 using NewLife.TDengine;
+using NewLife.Serialization;
 using NewLife.TDengine.Rest;
 
 namespace UnitTest;
@@ -58,6 +59,25 @@ public class RestSessionTests
         Assert.Equal(1.2345m, result.Rows[0][0]);
     }
 
+
+    [Fact]
+    public void JsonDictionaryShape()
+    {
+        var message = new Dictionary<String, Object?>
+        {
+            ["action"] = "conn",
+            ["args"] = new Dictionary<String, Object?>
+            {
+                ["req_id"] = 1L,
+                ["user"] = "root",
+            },
+        };
+
+        var json = message.ToJson();
+        Assert.Contains("\"action\":\"conn\"", json);
+        Assert.Contains("\"req_id\":1", json);
+        Assert.Contains("\"user\":\"root\"", json);
+    }
     [Fact]
     public void ParseEmpty()
     {
