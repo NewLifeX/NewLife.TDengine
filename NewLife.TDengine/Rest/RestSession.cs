@@ -97,16 +97,17 @@ public sealed class RestSession : ITdSession
             throw new TDengineException($"无法连接 REST 服务 {url}，请确认 taosAdapter 已启动且端口可达", ex);
         }
 
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-            throw new TDengineException(401, "REST 认证失败，请检查用户名、密码或 Token");
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new TDengineException(404, "REST 接口不存在，请确认 taosAdapter 版本与地址是否正确");
-        if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
-            throw new TDengineException(503, "taosAdapter 暂不可用（可能内存超限或连接池已满）");
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                throw new TDengineException(401, "REST 认证失败，请检查用户名、密码或 Token");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new TDengineException(404, "REST 接口不存在，请确认 taosAdapter 版本与地址是否正确");
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                throw new TDengineException(503, "taosAdapter 暂不可用（可能内存超限或连接池已满）");
 
-        var result = ParseResponse(body, (Int32)response.StatusCode);
-        response.Dispose();
-        return result;
+            return ParseResponse(body, (Int32)response.StatusCode);
+        }
     }
 
     private Uri BuildUri()

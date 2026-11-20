@@ -338,7 +338,15 @@ public sealed class WsSession : ITdSession
 
         await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
 
-        return await tcs.Task.ConfigureAwait(false);
+        try
+        {
+            return await tcs.Task.ConfigureAwait(false);
+        }
+        catch
+        {
+            _pending.TryRemove(reqId, out _);
+            throw;
+        }
     }
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
