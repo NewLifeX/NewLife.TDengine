@@ -59,8 +59,7 @@ public sealed class WsBlockReader
         for (var i = 0; i < _cols; i++)
         {
             var length = ReadInt32(lengthOffset + i * 4);
-            var type = _columns[i].DataType;
-            _offsets[i + 1] = _offsets[i] + (type.IsVariableLength() ? _rows * 4 + length : _bitmapLen + length);
+            _offsets[i + 1] = _offsets[i] + length;
         }
     }
 
@@ -135,7 +134,7 @@ public sealed class WsBlockReader
 
         return type switch
         {
-            TdDataType.NChar => DecodeUcs4(bytes),
+            TdDataType.NChar => Encoding.UTF8.GetString(bytes),
             TdDataType.Binary or TdDataType.Json => bytes,
             _ => bytes,
         };
@@ -218,20 +217,6 @@ public sealed class WsBlockReader
         var integer = digits.Substring(0, digits.Length - scale);
         var fraction = digits.Substring(digits.Length - scale);
         return (negative ? "-" : String.Empty) + integer + "." + fraction;
-    }
-
-    private static String DecodeUcs4(Byte[] bytes)
-    {
-        if (bytes.Length % 4 != 0) return Encoding.UTF8.GetString(bytes);
-
-        try
-        {
-            return Encoding.UTF32.GetString(bytes);
-        }
-        catch
-        {
-            return Encoding.UTF8.GetString(bytes);
-        }
     }
 
     private Int32 ReadInt32(Int32 offset) => BitConverter.ToInt32(_block, offset);
