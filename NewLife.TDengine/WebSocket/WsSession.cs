@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
@@ -117,7 +117,7 @@ public sealed class WsSession : ITdSession
             };
             if (!_builder.Token.IsNullOrWhiteSpace()) args["bearer_token"] = _builder.Token;
 
-            var response = await SendJsonAsync("conn", args, cancellationToken).ConfigureAwait(false);
+            var response = await SendJsonAsync("conn", args, cts.Token).ConfigureAwait(false);
             var code = GetInt32(response, "code");
             if (code != 0) throw new TDengineException(code, GetString(response, "message") ?? "WebSocket 连接失败");
 
@@ -280,7 +280,7 @@ public sealed class WsSession : ITdSession
 
         try
         {
-            await SendJsonAsync("free_result", new Dictionary<String, Object?> { ["id"] = resultId }, cancellationToken).ConfigureAwait(false);
+            await SendJsonAsync("free_result", new Dictionary<String, Object?> { ["id"] = (Int64)resultId }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -304,7 +304,7 @@ public sealed class WsSession : ITdSession
     private async Task<IDictionary<String, Object?>> SendJsonAsync(String action, IDictionary<String, Object?> args, CancellationToken cancellationToken)
     {
         var reqId = NextReqId();
-        args["req_id"] = reqId;
+        args["req_id"] = (Int64)reqId;
 
         var message = new Dictionary<String, Object?>
         {
