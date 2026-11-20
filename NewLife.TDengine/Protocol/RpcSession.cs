@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Sockets;
 using NewLife.Security;
 
@@ -76,7 +77,7 @@ public sealed class RpcSession : ITdSession
             MsgVersion = String.Empty,
             Db = Database,
             AppName = _builder.ApplicationName,
-            ProcessId = Environment.TickCount,
+            ProcessId = Process.GetCurrentProcess().Id,
         };
 
         var head = new RpcHead
