@@ -123,8 +123,8 @@ public partial class TDengineConnection : DbConnection
 
         if (_session != null)
             _session.Database = databaseName;
-        else
-            _builder.Database = databaseName;
+
+        _builder.Database = databaseName;
     }
 
     /// <summary>开始事务。TDengine 不支持事务</summary>
