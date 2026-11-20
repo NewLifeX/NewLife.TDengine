@@ -21,7 +21,9 @@ public class RestSessionTests
         Assert.Equal(TdDataType.Int, result.Columns[1].DataType);
         Assert.Equal(TdDataType.NChar, result.Columns[2].DataType);
         Assert.Single(result.Rows);
-        Assert.Equal(DateTimeKind.Utc, ((DateTime)result.Rows[0][0]!).Kind);
+        var timestamp = (DateTime)result.Rows[0][0]!;
+        Assert.Equal(DateTimeKind.Local, timestamp.Kind);
+        Assert.Equal(TimeZoneInfo.ConvertTimeFromUtc(new DateTime(2022, 6, 29, 5, 50, 55, 401, DateTimeKind.Utc), TimeZoneInfo.Local), timestamp);
         Assert.Equal(42, result.Rows[0][1]);
         Assert.Equal("abc", result.Rows[0][2]);
     }

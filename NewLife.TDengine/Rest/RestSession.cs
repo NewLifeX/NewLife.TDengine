@@ -64,7 +64,7 @@ public sealed class RestSession : ITdSession
         if (!_serverVersion.IsNullOrEmpty()) return;
 
         var result = await ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);
-        if (result.RowCount > 0 && result.Rows[0].Length > 0) _serverVersion = result.Rows[0][0] + "";
+        if (result.RowCount > 0 && result.Rows[0].Length > 0) _serverVersion = ToText(result.Rows[0][0]);
     }
 
     /// <summary>执行 SQL</summary>
@@ -253,18 +253,22 @@ public sealed class RestSession : ITdSession
 
     private static DateTime ToDateTime(Object value)
     {
-        if (value is DateTime dt) return dt;
-        if (value is DateTimeOffset dto) return dto.UtcDateTime;
+        if (value is DateTime dt) return ToLocal(dt);
+        if (value is DateTimeOffset dto) return TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime;
         if (value is Int64 or Int32)
         {
             var milliseconds = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(milliseconds);
+            var utc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(milliseconds);
+            return TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local);
         }
 
-        if (DateTime.TryParse(value + "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var result)) return result;
+        if (DateTime.TryParse(value + "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var result)) return ToLocal(result);
 
         return DateTime.MinValue;
     }
+
+    /// <summary>REST 默认返回 UTC 时间（小写 z 结尾），统一转换为本地时间，与 WebSocket 行为一致</summary>
+    private static DateTime ToLocal(DateTime time) => time.Kind == DateTimeKind.Utc ? TimeZoneInfo.ConvertTimeFromUtc(time, TimeZoneInfo.Local) : time;
 
     private static Byte[] FromHex(String? hex)
     {
@@ -288,6 +292,14 @@ public sealed class RestSession : ITdSession
         if (value == null) return 0;
         return Convert.ToInt32(value, CultureInfo.InvariantCulture);
     }
+
+    /// <summary>BINARY/VARCHAR 列返回字节数组，按 UTF-8 还原为文本</summary>
+    private static String ToText(Object? value) => value switch
+    {
+        null => String.Empty,
+        Byte[] bytes => Encoding.UTF8.GetString(bytes),
+        _ => value + "",
+    };
 
     private static Int64 ToInt64(Object? value)
     {

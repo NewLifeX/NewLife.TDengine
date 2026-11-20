@@ -92,7 +92,7 @@ public partial class TDengineConnection : DbConnection
             if (version.IsNullOrEmpty())
             {
                 var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);
-                if (result.RowCount > 0 && result.Rows[0].Length > 0) version = result.Rows[0][0] + "";
+                if (result.RowCount > 0 && result.Rows[0].Length > 0) version = ToText(result.Rows[0][0]);
             }
             _serverVersion = version;
 
@@ -161,5 +161,12 @@ public partial class TDengineConnection : DbConnection
     {
         if (_disposed) throw new ObjectDisposedException(nameof(TDengineConnection));
     }
+
+    private static String ToText(Object? value) => value switch
+    {
+        null => String.Empty,
+        Byte[] bytes => System.Text.Encoding.UTF8.GetString(bytes),
+        _ => value + "",
+    };
     #endregion
 }
