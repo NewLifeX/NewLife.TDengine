@@ -1,0 +1,24 @@
+﻿<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/Other/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path=".github/workflows/publish-beta.yml" />
+    <File Path=".github/workflows/publish.yml" />
+    <File Path=".github/workflows/readme.yml" />
+    <File Path=".github/workflows/test.yml" />
+    <File Path="Doc/需求文档.md" />
+    <File Path="Doc/功能清单.md" />
+    <File Path="Doc/架构设计.md" />
+    <File Path="Doc/竞品分析.md" />
+    <File Path="Doc/协议分析.md" />
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="NewLife.TDengine/NewLife.TDengine.csproj" />
+  <Project Path="Test/Test.csproj" />
+  <Project Path="UnitTest/UnitTest.csproj" />
+</Solution>

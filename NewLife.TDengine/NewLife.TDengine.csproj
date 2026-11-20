@@ -1,71 +1,62 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net45;netstandard2.0;net40;net5.0</TargetFrameworks>
-    <AssemblyTitle>TDengine客户端</AssemblyTitle>
-    <Description>纯托管轻量级TDengine客户端，支持创建表、查询数据、修改数据等核心功能！商用版本，禁止未经授权使用！</Description>
+    <TargetFrameworks>net45;net461;netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0;net11.0</TargetFrameworks>
+    <AssemblyTitle>NewLife TDengine Driver</AssemblyTitle>
+    <Description>纯托管 TDengine ADO.NET 驱动，支持 REST、WebSocket 与传统原生 RPC 三种连接模式，按 URI scheme 自动识别，零本机依赖。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme.</Description>
+    <PackageDescription>纯托管 TDengine ADO.NET 驱动，支持 REST（http://）、WebSocket（ws://）与传统原生 RPC（tcp://）三种连接模式，按 URI scheme 自动识别；零本机依赖，支持 net45~net11。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme; zero native dependencies, net45~net11.</PackageDescription>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 NewLife</Copyright>
-    <Version>1.0.2021.1016</Version>
-    <FileVersion>1.0.2021.1016</FileVersion>
-    <AssemblyVersion>1.0.*</AssemblyVersion>
-    <Deterministic>false</Deterministic>
+    <VersionPrefix>1.0</VersionPrefix>
+    <VersionSuffix>$([System.DateTime]::Now.ToString(`yyyy.MMdd`))</VersionSuffix>
+    <Version>$(VersionPrefix).$(VersionSuffix)</Version>
+    <FileVersion>$(Version)</FileVersion>
+    <AssemblyVersion>$(VersionPrefix).0.0</AssemblyVersion>
     <OutputPath>..\Bin</OutputPath>
-    <DocumentationFile>$(OutputPath)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
+    <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <SignAssembly>True</SignAssembly>
+    <AssemblyOriginatorKeyFile>..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
+    <NoWarn>1701;1702;NU5104;NETSDK1138;CS7035</NoWarn>
+    <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
-
   <PropertyGroup>
     <PackageId>$(AssemblyName)</PackageId>
     <Authors>$(Company)</Authors>
-    <ProjectUrl>https://github.com/NewLifeX</ProjectUrl>
+    <PackageProjectUrl>https://github.com/NewLifeX/NewLife.TDengine</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
-    <RepositoryUrl></RepositoryUrl>
+    <RepositoryUrl>https://github.com/NewLifeX/NewLife.TDengine</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>新生命团队;X组件;NewLife;$(AssemblyName)</PackageTags>
-    <PackageReleaseNotes></PackageReleaseNotes>
-    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pdb</AllowedOutputExtensionsInPackageBuildOutputFolder>
+    <PackageTags>TDengine;taos;ADO.NET;database;driver;client;time-series;IoT;REST;WebSocket;RPC;MIT;XCode;国产;信创;时序数据库;NewLife;$(AssemblyName)</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PackageReadmeFile>README.nuget.md</PackageReadmeFile>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.1.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
-
-  <PropertyGroup Condition="'$(TargetFramework)'=='netstandard2.0'">
-    <DefineConstants>$(DefineConstants);NETSTANDARD2_0;__CORE__</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetFramework)'=='net40'">
-    <DefineConstants>$(DefineConstants);__WIN__;NET4</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(TargetFramework)'=='net45'">
-    <DefineConstants>$(DefineConstants);__WIN__</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
-    <DefineConstants>$(DefineConstants);DEBUG</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
-    <Compile Remove="Protocol\SendStatus.cs" />
+    <PackageReference Include="NewLife.Core" Version="12.0.2026.1119-beta1418" />
   </ItemGroup>
-
+  <ItemGroup>
+    <Using Include="NewLife" />
+    <Using Include="NewLife.Data" />
+    <Using Include="NewLife.Serialization" />
+  </ItemGroup>
   <ItemGroup>
     <Content Include="..\Doc\leaf.png" Link="leaf.png" PackagePath="\" />
   </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="NewLife.Core" Version="8.11.2021.1204" />
+  <ItemGroup Condition="Exists('..\README.nuget.md')">
+    <None Include="..\README.nuget.md" Pack="True" PackagePath="\" />
   </ItemGroup>
-
   <ItemGroup>
-    <Folder Include="Common\" />
+    <InternalsVisibleTo Include="UnitTest, PublicKey=00240000048000001401000006020000002400005253413100080000010001000d41eb3bdab5c2150958b46c95632b7e4dcb0af77ed8637bd8543875bc2443d01273143bb46655a48a92efa76251adc63ccca6d0e9cef2e0ce93e32b5043bea179a6c710981be4a71703a03e10960643f7df091f499cf60183ef0e4e4e2eebf26e25cea0eebf87c8a6d7f8130c283fc3f747cb90623f0aaa619825e3fcd82f267a0f4bfd26c9f2a6b5a62a6b180b4f6d1d091fce6bd60a9aa9aa5b815b833b44e0f2e58b28a354cb20f52f31bb3b3a7c54f515426537e41f9c20c07e51f9cab8abc311daac19a41bd473a51c7386f014edf1863901a5c29addc89da2f2659c9c1e95affd6997396b9680e317c493e974a813186da277ff9c1d1b30e33cb5a2f6" />
   </ItemGroup>
-
 </Project>

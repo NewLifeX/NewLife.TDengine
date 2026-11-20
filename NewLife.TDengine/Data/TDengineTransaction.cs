@@ -1,68 +1,25 @@
-﻿using System;
 using System.Data;
 using System.Data.Common;
 
-namespace NewLife.TDengine.Data
+namespace NewLife.TDengine.Data;
+
+/// <summary>事务占位</summary>
+/// <remarks>TDengine 不支持事务，创建事务时即抛出 <see cref="NotSupportedException"/>。</remarks>
+public class TDengineTransaction : DbTransaction
 {
-    /// <summary>事务</summary>
-    public class TDengineTransaction : DbTransaction
-    {
-        private TDengineConnection _connection;
-        private readonly IsolationLevel _isolationLevel;
-        private Boolean _completed;
+    private readonly TDengineConnection _connection;
 
-        internal TDengineTransaction(TDengineConnection connection, IsolationLevel isolationLevel)
-        {
-            _connection = connection;
-            _isolationLevel = isolationLevel;
+    internal TDengineTransaction(TDengineConnection connection) => _connection = connection;
 
-            Begin();
-        }
+    /// <summary>数据库连接</summary>
+    protected override DbConnection DbConnection => _connection;
 
-        /// <summary>销毁</summary>
-        /// <param name="disposing"></param>
-        protected override void Dispose(Boolean disposing)
-        {
-            if (disposing && _connection.State == ConnectionState.Open)
-            {
-                if (_connection._transactionLevel > 0)
-                {
-                    _connection.Execute("ROLLBACK;");
-                    _connection.Transaction = null;
-                }
-            }
-        }
+    /// <summary>隔离级别</summary>
+    public override IsolationLevel IsolationLevel => IsolationLevel.Unspecified;
 
-        /// <summary>数据库连接</summary>
-        protected override DbConnection DbConnection => _connection;
+    /// <summary>提交事务</summary>
+    public override void Commit() => throw new NotSupportedException("TDengine 不支持事务");
 
-        /// <summary>等级</summary>
-        public override IsolationLevel IsolationLevel => _isolationLevel;
-
-        /// <summary>开始事务</summary>
-        public virtual void Begin()
-        {
-            if (_connection._transactionLevel++ > 0) return;
-
-            _connection.Execute("BEGIN;");
-        }
-
-        /// <summary>提交事务</summary>
-        public override void Commit()
-        {
-            if (--_connection._transactionLevel > 0) return;
-
-            _connection.Execute("COMMIT;");
-            _connection.Transaction = null;
-        }
-
-        /// <summary>回滚事务</summary>
-        public override void Rollback()
-        {
-            if (--_connection._transactionLevel > 0) return;
-
-            _connection.Execute("ROLLBACK;");
-            _connection.Transaction = null;
-        }
-    }
+    /// <summary>回滚事务</summary>
+    public override void Rollback() => throw new NotSupportedException("TDengine 不支持事务");
 }

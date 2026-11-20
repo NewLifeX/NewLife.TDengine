@@ -1,73 +1,52 @@
-﻿using System;
-using System.IO;
-using NewLife.Security;
-using NewLife.Serialization;
+namespace NewLife.TDengine.Protocol;
 
-namespace NewLife.TDengine.Protocol
+/// <summary>连接消息</summary>
+/// <remarks>对应 TDengine 2.x <c>SConnectMsg</c>。</remarks>
+public class ConnectMsg
 {
-    /// <summary>连接消息</summary>
-    /// <remarks>
-    /// taosmsg.h -> line 334
-    /// </remarks>
-    public class ConnectMsg : IAccessor
+    /// <summary>客户端版本</summary>
+    public String ClientVersion { get; set; } = "2.2.0.5";
+
+    /// <summary>消息版本</summary>
+    public String MsgVersion { get; set; } = String.Empty;
+
+    /// <summary>数据库</summary>
+    public String Db { get; set; } = String.Empty;
+
+    /// <summary>应用名</summary>
+    public String AppName { get; set; } = String.Empty;
+
+    /// <summary>进程编号</summary>
+    public Int32 ProcessId { get; set; }
+
+    /// <summary>负载长度</summary>
+    public const Int32 Length = 12 + 12 + 237 + 24 + 4;
+
+    /// <summary>写入负载</summary>
+    /// <returns></returns>
+    public Byte[] Write()
     {
-        #region 属性
-        /// <summary>客户端版本</summary>
-        public String ClientVersion { get; set; }
+        var buffer = new Byte[Length];
+        TdBinary.WriteString(buffer, 0, 12, ClientVersion);
+        TdBinary.WriteString(buffer, 12, 12, MsgVersion);
+        TdBinary.WriteString(buffer, 24, 237, Db);
+        TdBinary.WriteString(buffer, 261, 24, AppName);
+        TdBinary.WriteInt32LE(buffer, 285, ProcessId);
+        return buffer;
+    }
 
-        /// <summary>消息版本</summary>
-        public String MsgVersion { get; set; }
+    /// <summary>读取负载</summary>
+    /// <param name="buffer">负载</param>
+    /// <returns></returns>
+    public Boolean Read(Byte[] buffer)
+    {
+        if (buffer == null || buffer.Length < Length) return false;
 
-        /// <summary>数据库</summary>
-        public String Db { get; set; }
-
-        /// <summary>应用名</summary>
-        public String AppName { get; set; }
-
-        /// <summary>进程</summary>
-        public Int32 ProcessId { get; set; }
-        #endregion
-
-        #region 读写
-        /// <summary>读取</summary>
-        /// <param name="stream"></param>
-        /// <param name="context"></param>
-        /// <returns></returns>
-        public Boolean Read(Stream stream, Object context)
-        {
-            var reader = context as BinaryReader ?? new BinaryReader(stream);
-
-            ClientVersion = reader.ReadString(12);
-            MsgVersion = reader.ReadString(12);
-            Db = reader.ReadString(11 + 33 + 193);
-            AppName = reader.ReadString(24);
-            ProcessId = reader.ReadInt32();
-            //ProcessId = (Int32)reader.ReadBigEndianInt();
-
-            return true;
-        }
-
-        /// <summary>写入</summary>
-        /// <param name="stream"></param>
-        /// <param name="context"></param>
-        /// <returns></returns>
-        public Boolean Write(Stream stream, Object context)
-        {
-            var writer = context as BinaryWriter ?? new BinaryWriter(stream);
-
-            writer.WriteString(ClientVersion, 12);
-            writer.WriteString(MsgVersion, 12);
-            writer.WriteString(Db, 11 + 33 + 193);
-            writer.WriteString(AppName, 24);
-            writer.Write(ProcessId);
-
-            //writer.Write(Rand.NextBytes(20));
-            //var buf = "616b-0679-612d-14d7-8540-c8f5-5508-1dac-c47b-f345".ToHex();
-            //writer.Write(buf);
-
-            return true;
-        }
-
-        #endregion
+        ClientVersion = TdBinary.ReadString(buffer, 0, 12);
+        MsgVersion = TdBinary.ReadString(buffer, 12, 12);
+        Db = TdBinary.ReadString(buffer, 24, 237);
+        AppName = TdBinary.ReadString(buffer, 261, 24);
+        ProcessId = TdBinary.ReadInt32LE(buffer, 285);
+        return true;
     }
 }

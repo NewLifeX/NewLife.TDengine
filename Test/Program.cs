@@ -1,23 +1,30 @@
-﻿using System;
+using NewLife;
 using NewLife.Log;
+using NewLife.TDengine;
+using NewLife.TDengine.Data;
 
-namespace Test
+XTrace.UseConsole();
+
+var server = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("TDENGINE_SERVER");
+if (server.IsNullOrWhiteSpace()) server = "http://127.0.0.1:6041";
+
+Console.WriteLine($"Server: {server}");
+
+using var connection = new TDengineConnection
 {
-    class Program
-    {
-        static void Main(String[] args)
-        {
-            XTrace.UseConsole();
+    ConnectionString = $"Server={server};Database=test;Username=root;Password=taosdata",
+};
 
-            Test1();
+connection.Open();
+Console.WriteLine($"Connected: {connection.DataSource}, Version: {connection.ServerVersion}, Mode: {connection.Builder.Mode}");
 
-            Console.WriteLine("OK!");
-            Console.ReadKey();
-        }
+using var command = connection.CreateCommand();
+command.CommandText = "SELECT SERVER_VERSION()";
 
-        static void Test1()
-        {
-           
-        }
-    }
+using var reader = command.ExecuteReader();
+while (reader.Read())
+{
+    Console.WriteLine(reader.GetString(0));
 }
+
+Console.WriteLine("OK!");

@@ -1,180 +1,165 @@
-﻿using System;
+#pragma warning disable CS8765
 using System.Data;
 using System.Data.Common;
-using System.Runtime.InteropServices;
-using NewLife;
-using NewLife.Log;
-using NewLife.Net;
-using TDengineDriver;
-using TD = TDengineDriver.TDengine;
 
-namespace NewLife.TDengine.Data
+namespace NewLife.TDengine.Data;
+
+/// <summary>数据库连接</summary>
+/// <remarks>
+/// 通过连接字符串中的 URI scheme 自动选择 REST、WebSocket 或原生 RPC 会话。
+/// TDengine 不支持多语句事务，<see cref="DbConnection.BeginTransaction()"/> 会抛出 <see cref="NotSupportedException"/>。
+/// </remarks>
+public partial class TDengineConnection : DbConnection
 {
-    /// <summary>数据库连接</summary>
-    public partial class TDengineConnection : DbConnection
+    #region 属性
+    private TDengineConnectionStringBuilder _builder = new();
+    private ITdSession? _session;
+    private ConnectionState _state;
+    private String _serverVersion = String.Empty;
+    private Boolean _disposed;
+
+    /// <summary>连接字符串</summary>
+    public override String ConnectionString
     {
-        #region 属性
-        internal IntPtr _handler;
-        internal Int32 _transactionLevel;
-
-        /// <summary>连接字符串</summary>
-        public override String ConnectionString { get; set; }
-
-        private String _version = String.Empty;
-        /// <summary>服务器版本</summary>
-        public override String ServerVersion
+        get => _builder.ConnectionString;
+        set
         {
-            get
-            {
-                if (_handler == IntPtr.Zero) throw new XException("连接未打开");
+            if (_state == ConnectionState.Open) throw new InvalidOperationException("连接已打开，不能修改连接字符串");
 
-                if (_version.IsNullOrEmpty())
-                    _version = Marshal.PtrToStringAnsi(TD.GetServerInfo(_handler));
-
-                return _version;
-            }
+            _builder = new TDengineConnectionStringBuilder(value);
         }
-
-        private ConnectionState _state;
-        /// <summary>状态</summary>
-        public override ConnectionState State => _state;
-
-        /// <summary>数据提供者工厂</summary>
-        protected override DbProviderFactory DbProviderFactory => TDengineFactory.Instance;
-
-        /// <summary>事务</summary>
-        protected internal virtual TDengineTransaction Transaction { get; set; }
-
-        private readonly String _Database;
-        /// <summary>数据库</summary>
-        public override String Database => _Database;
-
-        private String _DataSource;
-        /// <summary>数据源</summary>
-        public override String DataSource => _DataSource;
-        #endregion
-
-        #region 构造
-        static TDengineConnection()
-        {
-            var configPath = "C:/TDengine/cfg";
-
-#if !(NET40 || NET45)
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                configPath = "/etc/taos";
-#endif
-
-            TD.Options((Int32)TDengineInitOption.TDDB_OPTION_CONFIGDIR, configPath);
-            TD.Options((Int32)TDengineInitOption.TDDB_OPTION_SHELL_ACTIVITY_TIMER, "60");
-            TD.Init();
-
-            var h = TD.GetClientInfo();
-            if (h != IntPtr.Zero)
-            {
-                var str = Marshal.PtrToStringAnsi(h);
-                XTrace.WriteLine("TDengine v{0}", str);
-            }
-
-            AppDomain.CurrentDomain.DomainUnload += (s, e) => TD.Cleanup();
-        }
-
-        /// <summary>销毁</summary>
-        /// <param name="disposing"></param>
-        protected override void Dispose(Boolean disposing)
-        {
-            if (disposing) Close();
-
-            base.Dispose(disposing);
-        }
-        #endregion
-
-        #region 核心方法
-        private void SetState(ConnectionState value)
-        {
-            var originalState = _state;
-            if (originalState != value)
-            {
-                _state = value;
-                OnStateChange(new StateChangeEventArgs(originalState, value));
-            }
-        }
-
-        /// <summary>打开连接</summary>
-        public override void Open()
-        {
-            if (State == ConnectionState.Open) return;
-
-            var connStr = ConnectionString;
-            if (connStr.IsNullOrEmpty()) throw new InvalidOperationException("未设置连接字符串");
-
-            var builder = new ConnectionStringBuilder(connStr);
-            _DataSource = builder["DataSource"] ?? builder["Server"];
-            var port = builder["Port"].ToInt();
-            //if (port <= 0) port = 6030;
-
-            var user = builder["username"] ?? builder["user"] ?? builder["uid"];
-            var pass = builder["password"] ?? builder["pass"] ?? builder["pwd"];
-            var db = builder["database"] ?? builder["db"];
-
-            var uri = new NetUri(_DataSource);
-            if (port > 0) uri.Port = port;
-#if DEBUG
-            XTrace.WriteLine("State={4} 连接TDengine：server={0};user={1};pass={2};db={3}", _DataSource, user, pass, db, State);
-#endif
-
-            _handler = TD.Connect(uri.Address + "", user, pass, db, (Int16)uri.Port);
-            if (_handler == IntPtr.Zero) throw new XException("打开数据库连接失败！");
-
-            SetState(ConnectionState.Open);
-
-            ChangeDatabase(db);
-        }
-
-        /// <summary>关闭连接</summary>
-        public override void Close()
-        {
-#if DEBUG
-            XTrace.WriteLine("State={1} 断开TDengine：server={0}", _DataSource, State);
-#endif
-
-            if (State != ConnectionState.Closed) TD.Close(_handler);
-
-            Transaction?.Dispose();
-
-            SetState(ConnectionState.Closed);
-        }
-
-        /// <summary>执行</summary>
-        /// <param name="sql"></param>
-        /// <returns></returns>
-        public Int32 Execute(String sql)
-        {
-            using var cmd = CreateCommand();
-            cmd.CommandText = sql;
-            return cmd.ExecuteNonQuery();
-        }
-        #endregion
-
-        #region 辅助方法
-        /// <summary>创建命令</summary>
-        /// <returns></returns>
-        protected override DbCommand CreateDbCommand() => new TDengineCommand { Connection = this, Transaction = Transaction };
-
-        /// <summary>开始事务</summary>
-        /// <param name="isolationLevel"></param>
-        /// <returns></returns>
-        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => Transaction = new TDengineTransaction(this, isolationLevel);
-
-        /// <summary>改变数据库</summary>
-        /// <param name="databaseName"></param>
-        public override void ChangeDatabase(String databaseName)
-        {
-            if (_Database.IsNullOrEmpty() || _Database != databaseName)
-            {
-                //Int32 result = TD.SelectDatabase(_handler, databaseName);
-                //if (result == 0) _Database = databaseName;
-            }
-        }
-        #endregion
     }
+
+    /// <summary>数据库</summary>
+    public override String Database => _session?.Database ?? _builder.Database;
+
+    /// <summary>数据源</summary>
+    public override String DataSource => _builder.Server;
+
+    /// <summary>服务端版本</summary>
+    public override String ServerVersion => _serverVersion;
+
+    /// <summary>状态</summary>
+    public override ConnectionState State => _state;
+
+    /// <summary>连接字符串构造器</summary>
+    public TDengineConnectionStringBuilder Builder => _builder;
+
+    /// <summary>当前会话</summary>
+    internal ITdSession? Session => _session;
+
+    /// <summary>数据提供者工厂</summary>
+    protected override DbProviderFactory DbProviderFactory => TDengineFactory.Instance;
+    #endregion
+
+    #region 构造
+    /// <summary>实例化</summary>
+    public TDengineConnection() { }
+
+    /// <summary>用连接字符串实例化</summary>
+    /// <param name="connectionString">连接字符串</param>
+    public TDengineConnection(String connectionString) => ConnectionString = connectionString;
+
+    /// <summary>用会话实例化。测试专用</summary>
+    /// <param name="session">会话</param>
+    internal TDengineConnection(ITdSession session)
+    {
+        _session = session;
+        _state = ConnectionState.Open;
+    }
+    #endregion
+
+    #region 方法
+    /// <summary>打开连接</summary>
+    public override void Open() => OpenAsync().GetAwaiter().GetResult();
+
+    /// <summary>异步打开连接</summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    public override async Task OpenAsync(CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        if (_state == ConnectionState.Open) return;
+
+        _state = ConnectionState.Connecting;
+        try
+        {
+            var session = TdSessionFactory.Create(_builder);
+            await session.OpenAsync(cancellationToken).ConfigureAwait(false);
+            _session = session;
+
+            var version = session is Rest.RestSession rest ? rest.ServerVersion : String.Empty;
+            if (version.IsNullOrEmpty())
+            {
+                var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);
+                if (result.RowCount > 0 && result.Rows[0].Length > 0) version = result.Rows[0][0] + "";
+            }
+            _serverVersion = version;
+
+            _state = ConnectionState.Open;
+        }
+        catch
+        {
+            _session.TryDispose();
+            _session = null;
+            _state = ConnectionState.Closed;
+            throw;
+        }
+    }
+
+    /// <summary>关闭连接</summary>
+    public override void Close()
+    {
+        _session.TryDispose();
+        _session = null;
+        _state = ConnectionState.Closed;
+    }
+
+    /// <summary>切换数据库</summary>
+    /// <param name="databaseName">数据库名</param>
+    public override void ChangeDatabase(String databaseName)
+    {
+        if (databaseName.IsNullOrWhiteSpace()) throw new ArgumentException("数据库名不能为空", nameof(databaseName));
+
+        if (_session != null)
+            _session.Database = databaseName;
+        else
+            _builder.Database = databaseName;
+    }
+
+    /// <summary>开始事务。TDengine 不支持事务</summary>
+    /// <param name="isolationLevel">隔离级别</param>
+    /// <returns></returns>
+    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException("TDengine 不支持事务");
+
+    /// <summary>创建命令</summary>
+    /// <returns></returns>
+    protected override DbCommand CreateDbCommand() => new TDengineCommand { Connection = this };
+
+    /// <summary>执行 SQL</summary>
+    /// <param name="sql">SQL 语句</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal Task<TdResult> ExecuteAsync(String sql, CancellationToken cancellationToken)
+    {
+        var session = _session ?? throw new InvalidOperationException("数据库连接未打开");
+
+        return session.ExecuteAsync(sql, cancellationToken);
+    }
+
+    /// <summary>销毁</summary>
+    /// <param name="disposing">是否释放托管资源</param>
+    protected override void Dispose(Boolean disposing)
+    {
+        if (disposing) Close();
+
+        _disposed = true;
+        base.Dispose(disposing);
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(TDengineConnection));
+    }
+    #endregion
 }
