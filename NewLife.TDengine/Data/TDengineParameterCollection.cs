@@ -59,7 +59,7 @@ namespace NewLife.TDengine.Data
         /// <summary>拷贝</summary>
         /// <param name="array"></param>
         /// <param name="index"></param>
-        public override void CopyTo(Array array, Int32 index) => _parameters.CopyTo((TDengineParameter[])array, index);
+        public override void CopyTo(Array array, Int32 index) => ((ICollection)_parameters).CopyTo(array, index);
 
         /// <summary>迭代</summary>
         /// <returns></returns>
@@ -68,12 +68,12 @@ namespace NewLife.TDengine.Data
         /// <summary>获取参数</summary>
         /// <param name="index"></param>
         /// <returns></returns>
-        protected override DbParameter GetParameter(Int32 index) => this[index];
+        protected override DbParameter GetParameter(Int32 index) => _parameters[index];
 
         /// <summary>获取参数</summary>
         /// <param name="parameterName"></param>
         /// <returns></returns>
-        protected override DbParameter GetParameter(String parameterName) => GetParameter(IndexOf(parameterName));
+        protected override DbParameter GetParameter(String parameterName) => _parameters[IndexOf(parameterName)];
 
         /// <summary>查找</summary>
         /// <param name="value"></param>
@@ -113,7 +113,7 @@ namespace NewLife.TDengine.Data
         /// <summary>设置</summary>
         /// <param name="index"></param>
         /// <param name="value"></param>
-        protected override void SetParameter(Int32 index, DbParameter value) => this[index] = (TDengineParameter)value;
+        protected override void SetParameter(Int32 index, DbParameter value) => _parameters[index] = (TDengineParameter)value;
 
         /// <summary>设置</summary>
         /// <param name="parameterName"></param>
