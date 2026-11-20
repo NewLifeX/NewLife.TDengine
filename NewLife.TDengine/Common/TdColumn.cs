@@ -22,6 +22,9 @@ public sealed class TdColumn
     public String TypeName => DataType.ToTypeName();
 
     /// <summary>对应的 CLR 类型</summary>
+#if NET6_0_OR_GREATER
+    [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
+#endif
     public Type ClrType => DataType.ToType();
 
     /// <summary>创建列</summary>

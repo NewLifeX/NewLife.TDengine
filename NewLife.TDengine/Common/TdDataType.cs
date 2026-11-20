@@ -84,6 +84,9 @@ public static class TdDataTypeHelper
     /// <summary>获取 ADO.NET 对应的 CLR 类型</summary>
     /// <param name="type">数据类型</param>
     /// <returns></returns>
+#if NET6_0_OR_GREATER
+    [return: System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
+#endif
     public static Type ToType(this TdDataType type) => type switch
     {
         TdDataType.Bool => typeof(Boolean),

@@ -108,6 +108,9 @@ internal sealed class TDengineDataReader : DbDataReader
     /// <summary>获取字段 CLR 类型</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
+#if NET6_0_OR_GREATER
+    [return: System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
+#endif
     public override Type GetFieldType(Int32 ordinal) => _result.Columns[ordinal].ClrType;
 
     /// <summary>获取值</summary>
