@@ -1,4 +1,6 @@
 using NewLife.TDengine;
+using System.Net;
+using System.Text;
 using NewLife.Serialization;
 using NewLife.TDengine.Rest;
 
@@ -60,6 +62,75 @@ public class RestSessionTests
     }
 
 
+
+    [Fact]
+    public async Task RestEndToEnd()
+    {
+        var port = GetFreePort();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        var sqls = new List<String>();
+        Exception? serverError = null;
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    var context = await listener.GetContextAsync();
+                    Assert.Equal("POST", context.Request.HttpMethod);
+                    Assert.Equal("/rest/sql/test", context.Request.Url!.AbsolutePath);
+                    Assert.Equal("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("root:taosdata")), context.Request.Headers["Authorization"]);
+
+                    using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+                    sqls.Add(await reader.ReadToEndAsync());
+
+                    var body = "{\"code\":0,\"column_meta\":[[\"server_version\",\"NCHAR\",32]],\"data\":[[\"3.0.0.0\"]],\"rows\":1}";
+                    var bytes = Encoding.UTF8.GetBytes(body);
+                    context.Response.StatusCode = 200;
+                    context.Response.ContentType = "application/json";
+                    context.Response.ContentLength64 = bytes.Length;
+                    await context.Response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+                    context.Response.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                serverError = ex;
+            }
+        });
+
+        try
+        {
+            var builder = new TDengineConnectionStringBuilder($"http://127.0.0.1:{port}") { Database = "test" };
+            using var session = new RestSession(builder);
+            await session.OpenAsync();
+
+            var result = await session.ExecuteAsync("SELECT SERVER_VERSION()");
+            Assert.Equal("3.0.0.0", result.Rows[0][0]);
+
+            await server.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(serverError);
+            Assert.Equal(2, sqls.Count);
+            Assert.Equal("SELECT SERVER_VERSION()", sqls[0]);
+            Assert.Equal("SELECT SERVER_VERSION()", sqls[1]);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static Int32 GetFreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
     [Fact]
     public void JsonDictionaryShape()
     {
