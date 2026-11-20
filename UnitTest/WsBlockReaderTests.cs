@@ -91,8 +91,8 @@ public class WsBlockReaderTests
 
         block[28] = (Byte)TdDataType.Int;
         block[33] = (Byte)TdDataType.BigInt;
-        TdBinary.WriteInt32LE(block, lengthOffset, 9);
-        TdBinary.WriteInt32LE(block, lengthOffset + 4, 17);
+        TdBinary.WriteInt32LE(block, lengthOffset, rows * 4);
+        TdBinary.WriteInt32LE(block, lengthOffset + 4, rows * 8);
 
         var offset = dataOffset;
         block[offset] = 0;
@@ -111,7 +111,7 @@ public class WsBlockReaderTests
         const Int32 cols = 2;
         const Int32 lengthOffset = 28 + cols * 5;
         const Int32 dataOffset = lengthOffset + cols * 4;
-        var block = new Byte[dataOffset + 17 + 17];
+        var block = new Byte[dataOffset + 17 + 32];
 
         TdBinary.WriteInt32LE(block, 0, 1);
         TdBinary.WriteInt32LE(block, 4, block.Length);
@@ -122,8 +122,8 @@ public class WsBlockReaderTests
 
         block[28] = (Byte)TdDataType.Binary;
         block[33] = (Byte)TdDataType.NChar;
-        TdBinary.WriteInt32LE(block, lengthOffset, 17);
-        TdBinary.WriteInt32LE(block, lengthOffset + 4, 17);
+        TdBinary.WriteInt32LE(block, lengthOffset, 9);
+        TdBinary.WriteInt32LE(block, lengthOffset + 4, 24);
 
         var offset = dataOffset;
         TdBinary.WriteInt32LE(block, offset, 0);
@@ -136,16 +136,13 @@ public class WsBlockReaderTests
         block[offset + 15] = (Byte)'d';
         block[offset + 16] = (Byte)'e';
 
-        offset += 17;
-        TdBinary.WriteInt32LE(block, offset, 0);
-        TdBinary.WriteInt32LE(block, offset + 4, 6);
-        TdBinary.WriteUInt16LE(block, offset + 8, 4);
-        block[offset + 10] = (Byte)'a';
-        block[offset + 11] = (Byte)'b';
-        block[offset + 12] = (Byte)'c';
-        block[offset + 13] = (Byte)'d';
-        TdBinary.WriteUInt16LE(block, offset + 14, 1);
-        block[offset + 16] = (Byte)'x';
+        var column = dataOffset + 17;
+        TdBinary.WriteInt32LE(block, column, 0);
+        TdBinary.WriteInt32LE(block, column + 4, 18);
+        TdBinary.WriteUInt16LE(block, column + 8, 16);
+        for (var i = 0; i < 4; i++) block[column + 10 + i * 4] = (Byte)"abcd"[i];
+        TdBinary.WriteUInt16LE(block, column + 26, 4);
+        block[column + 28] = (Byte)'x';
         return block;
     }
 
@@ -187,7 +184,7 @@ public class WsBlockReaderTests
     private static Byte[] BuildTimestampBlock(Int64 value)
     {
         var block = new Byte[38 + 8];
-        WriteSingleColumnHeader(block, 1, TdDataType.Timestamp, 9);
+        WriteSingleColumnHeader(block, 1, TdDataType.Timestamp, 8);
         block[37] = 0;
         TdBinary.WriteUInt64LE(block, 38, unchecked((UInt64)value));
         return block;
@@ -196,7 +193,7 @@ public class WsBlockReaderTests
     private static Byte[] BuildDecimal64Block(Int64 value)
     {
         var block = new Byte[38 + 8];
-        WriteSingleColumnHeader(block, 1, TdDataType.Decimal64, 9);
+        WriteSingleColumnHeader(block, 1, TdDataType.Decimal64, 8);
         block[37] = 0;
         TdBinary.WriteUInt64LE(block, 38, unchecked((UInt64)value));
         return block;
@@ -205,7 +202,7 @@ public class WsBlockReaderTests
     private static Byte[] BuildDecimal128Block(Int64 value)
     {
         var block = new Byte[38 + 16];
-        WriteSingleColumnHeader(block, 1, TdDataType.Decimal, 17);
+        WriteSingleColumnHeader(block, 1, TdDataType.Decimal, 16);
         block[37] = 0;
         TdBinary.WriteUInt64LE(block, 38, unchecked((UInt64)value));
         TdBinary.WriteUInt64LE(block, 46, 0);
@@ -215,7 +212,7 @@ public class WsBlockReaderTests
     private static Byte[] BuildBlobBlock(Byte[] value)
     {
         var block = new Byte[37 + 4 + 4 + value.Length];
-        WriteSingleColumnHeader(block, 1, TdDataType.Blob, 4 + 4 + value.Length);
+        WriteSingleColumnHeader(block, 1, TdDataType.Blob, 4 + value.Length);
         TdBinary.WriteInt32LE(block, 37, 0);
         TdBinary.WriteUInt32LE(block, 41, (UInt32)value.Length);
         Buffer.BlockCopy(value, 0, block, 45, value.Length);
@@ -245,7 +242,7 @@ public class WsBlockReaderTests
         TdBinary.WriteInt32LE(block, 16, 0);
         TdBinary.WriteUInt64LE(block, 20, 0);
         block[28] = (Byte)TdDataType.Int;
-        TdBinary.WriteInt32LE(block, 33, 1 + rows * 4);
+        TdBinary.WriteInt32LE(block, 33, rows * 4);
         block[37] = bitmap;
         TdBinary.WriteInt32LE(block, 38, value1);
         TdBinary.WriteInt32LE(block, 42, value2);
@@ -266,7 +263,7 @@ public class WsBlockReaderTests
         TdBinary.WriteInt32LE(block, 16, 0);
         TdBinary.WriteUInt64LE(block, 20, 0);
         block[28] = (Byte)TdDataType.Binary;
-        TdBinary.WriteInt32LE(block, 33, 8 + dataLength);
+        TdBinary.WriteInt32LE(block, 33, dataLength);
         TdBinary.WriteInt32LE(block, 37, 0);
         TdBinary.WriteInt32LE(block, 41, 2 + bytes1.Length);
         TdBinary.WriteUInt16LE(block, 45, (UInt16)bytes1.Length);

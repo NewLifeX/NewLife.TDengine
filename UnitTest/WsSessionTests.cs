@@ -38,20 +38,27 @@ public class WsSessionTests
                 await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"conn\",\"req_id\":{connReqId}}}");
 
                 var query = await ReceiveAsync(socket);
-                Assert.Equal(WebSocketMessageType.Binary, query.Type);
-                var reqId = TdBinary.ReadUInt64LE(query.Data, 0);
-                var sqlLength = TdBinary.ReadInt32LE(query.Data, 26);
-                var sql = Encoding.UTF8.GetString(query.Data, 30, sqlLength);
-                Assert.Equal("SELECT SERVER_VERSION()", sql);
-                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"query\",\"req_id\":{reqId},\"id\":1,\"is_update\":false,\"fields_count\":1,\"fields_names\":[\"server_version\"],\"fields_types\":[8],\"fields_lengths\":[32],\"precision\":0,\"fields_precisions\":[0],\"fields_scales\":[0]}}");
+                Assert.Equal(WebSocketMessageType.Text, query.Type);
+                var queryText = Encoding.UTF8.GetString(query.Data);
+                Assert.Contains("\"action\":\"query\"", queryText);
+                Assert.Contains("SELECT SERVER_VERSION()", queryText);
+                var queryReqId = GetReqId(queryText);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"query\",\"req_id\":{queryReqId},\"id\":1,\"is_update\":false,\"affected_rows\":0,\"fields_count\":1,\"fields_names\":[\"server_version\"],\"fields_types\":[8],\"fields_lengths\":[32],\"precision\":0}}");
 
                 var fetch1 = await ReceiveAsync(socket);
-                var fetchReqId1 = TdBinary.ReadUInt64LE(fetch1.Data, 0);
-                await SendBinaryAsync(socket, BuildFetchResponse(fetchReqId1, false, BuildStringBlock("3.0.0.0")));
+                var fetchText1 = Encoding.UTF8.GetString(fetch1.Data);
+                Assert.Contains("\"action\":\"fetch\"", fetchText1);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(fetchText1)},\"id\":1,\"completed\":false,\"rows\":1,\"lengths\":[12]}}");
+
+                var fetchBlock = await ReceiveAsync(socket);
+                var fetchBlockText = Encoding.UTF8.GetString(fetchBlock.Data);
+                Assert.Contains("\"action\":\"fetch_block\"", fetchBlockText);
+                await SendBinaryAsync(socket, BuildFetchBlockResponse(1, BuildStringBlock("3.0.0.0")));
 
                 var fetch2 = await ReceiveAsync(socket);
-                var fetchReqId2 = TdBinary.ReadUInt64LE(fetch2.Data, 0);
-                await SendBinaryAsync(socket, BuildFetchResponse(fetchReqId2, true, null));
+                var fetchText2 = Encoding.UTF8.GetString(fetch2.Data);
+                Assert.Contains("\"action\":\"fetch\"", fetchText2);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(fetchText2)},\"id\":1,\"completed\":true}}");
 
                 var free = await ReceiveAsync(socket);
                 var freeText = Encoding.UTF8.GetString(free.Data);
@@ -135,28 +142,20 @@ public class WsSessionTests
         TdBinary.WriteInt32LE(block, 16, 0);
         TdBinary.WriteUInt64LE(block, 20, 0);
         block[28] = (Byte)TdDataType.Binary;
-        TdBinary.WriteInt32LE(block, 33, 4 + dataLength);
+        TdBinary.WriteInt32LE(block, 33, dataLength);
         TdBinary.WriteInt32LE(block, 37, 0);
         TdBinary.WriteUInt16LE(block, 41, (UInt16)bytes.Length);
         Buffer.BlockCopy(bytes, 0, block, 43, bytes.Length);
         return block;
     }
 
-    private static Byte[] BuildFetchResponse(UInt64 reqId, Boolean finished, Byte[]? block)
+    private static Byte[] BuildFetchBlockResponse(UInt64 resultId, Byte[] block)
     {
-        var blockLength = block?.Length ?? 0;
-        var response = new Byte[55 + blockLength];
-        TdBinary.WriteUInt64LE(response, 0, UInt64.MaxValue);
-        TdBinary.WriteUInt64LE(response, 8, 7);
-        TdBinary.WriteUInt16LE(response, 16, 1);
-        TdBinary.WriteUInt64LE(response, 18, 0);
-        TdBinary.WriteUInt64LE(response, 26, reqId);
-        TdBinary.WriteUInt32LE(response, 34, 0);
-        TdBinary.WriteUInt32LE(response, 38, 0);
-        TdBinary.WriteUInt64LE(response, 42, 1);
-        response[50] = finished ? (Byte)1 : (Byte)0;
-        TdBinary.WriteUInt32LE(response, 51, (UInt32)blockLength);
-        if (blockLength > 0) Buffer.BlockCopy(block!, 0, response, 55, blockLength);
+        // fetch_block 二进制响应：8 字节耗时 + 8 字节结果编号 + raw block
+        var response = new Byte[16 + block.Length];
+        TdBinary.WriteUInt64LE(response, 0, 1000);
+        TdBinary.WriteUInt64LE(response, 8, resultId);
+        Buffer.BlockCopy(block, 0, response, 16, block.Length);
         return response;
     }
 }

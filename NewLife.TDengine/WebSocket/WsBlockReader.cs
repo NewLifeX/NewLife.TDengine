@@ -51,16 +51,41 @@ public sealed class WsBlockReader
         if (_rows < 0 || _cols < 0) throw new TDengineException("结果块行数或列数非法");
 
         _bitmapLen = (_rows + 7) >> 3;
-        _offsets = new Int32[_cols + 1];
 
         var lengthOffset = HeaderSize + _cols * ColInfoSize;
         var dataOffset = lengthOffset + _cols * 4;
+        _offsets = new Int32[_cols + 1];
         _offsets[0] = dataOffset;
         for (var i = 0; i < _cols; i++)
         {
-            var length = ReadInt32(lengthOffset + i * 4);
-            _offsets[i + 1] = _offsets[i] + length;
+            var type = _columns[i].DataType;
+            if (type == TdDataType.Unknown) type = TdDataTypeHelper.FromCode(_block[HeaderSize + i * ColInfoSize]);
+
+            // 列长度数组保存“值区”字节数（定长列为 rows*size，变长列为含逐值长度前缀的数据区）。
+            // 列数据前置元信息：定长列为 null 位图，变长列为 rows*4 的偏移数组（无位图）。
+            var length = ReadColSize(lengthOffset + i * 4);
+            var meta = type.IsVariableLength() ? _rows * 4 : _bitmapLen;
+            _offsets[i + 1] = _offsets[i] + meta + length;
+
+            // DECIMAL 的 scale/precision 不在 WS 查询元数据里，由结果块的列信息携带：scale(1) + precision(1)
+            if (type is TdDataType.Decimal or TdDataType.Decimal64)
+            {
+                if (_columns[i].Scale == 0) _columns[i].Scale = _block[HeaderSize + i * ColInfoSize + 1];
+                if (_columns[i].Precision == 0) _columns[i].Precision = _block[HeaderSize + i * ColInfoSize + 2];
+            }
         }
+    }
+
+    /// <summary>读取列长度。不同版本可能以宿主字节序或网络字节序写入，取合理者</summary>
+    private Int32 ReadColSize(Int32 offset)
+    {
+        var value = ReadInt32(offset);
+        if (value >= 0 && value <= _block.Length) return value;
+
+        var bigEndian = (_block[offset] << 24) | (_block[offset + 1] << 16) | (_block[offset + 2] << 8) | _block[offset + 3];
+        if (bigEndian >= 0 && bigEndian <= _block.Length) return bigEndian;
+
+        return Math.Max(0, Math.Min(value, _block.Length));
     }
 
     /// <summary>读取所有行</summary>
@@ -120,24 +145,40 @@ public sealed class WsBlockReader
 
     private Object? ReadVariable(Int32 row, Int32 col, TdDataType type, TdColumn column)
     {
+        // 变长列没有 null 位图，列数据前是 rows*4 的偏移数组，-1 表示空
         var offset = ReadInt32(_offsets[col] + row * 4);
         if (offset < 0) return null;
 
         var start = _offsets[col] + _rows * 4 + offset;
         var isBlob = type is TdDataType.Blob or TdDataType.MediumBlob;
+        var prefix = isBlob ? 4 : 2;
+        if (start < 0 || start + prefix > _block.Length)
+            throw new TDengineException($"变长列偏移越界：col={col} row={row} type={type} start={start} offset={offset} rows={_rows} cols={_cols} blockLength={_block.Length}");
         var length = isBlob ? ReadInt32(start) : ReadUInt16(start);
-        var dataStart = start + (isBlob ? 4 : 2);
+        var dataStart = start + prefix;
         if (length <= 0) return type == TdDataType.NChar ? String.Empty : new Byte[0];
+        if (dataStart + length > _block.Length)
+            throw new TDengineException($"变长列长度越界：col={col} row={row} start={dataStart} length={length} blockLength={_block.Length}");
 
         var bytes = new Byte[length];
         Buffer.BlockCopy(_block, dataStart, bytes, 0, length);
 
         return type switch
         {
-            TdDataType.NChar => Encoding.UTF8.GetString(bytes),
+            TdDataType.NChar => DecodeNChar(bytes),
             TdDataType.Binary or TdDataType.Json => bytes,
             _ => bytes,
         };
+    }
+
+    private static String DecodeNChar(Byte[] bytes)
+    {
+        // TDengine 3.x 的 NCHAR 以 UTF-32LE 存储，定长列尾部可能带 0 填充
+        var text = bytes.Length >= 4 && bytes.Length % 4 == 0
+            ? Encoding.UTF32.GetString(bytes)
+            : Encoding.UTF8.GetString(bytes);
+
+        return text.TrimEnd('\0');
     }
 
     private Boolean IsNull(Int32 row, Int32 col)
