@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using NewLife.TDengine;
 using NewLife.TDengine.Data;
 using NewLife.TDengine.Protocol;
@@ -282,5 +283,35 @@ public class AdoNetTests
         Assert.Same(command, adapter.SelectCommand);
         adapter.Dispose();
         Assert.Equal("SELECT 1", command.CommandText);
+    }
+
+    [Fact]
+    public void TransactionPlaceholderRejectsCommitAndRollback()
+    {
+        using var connection = new TDengineConnection();
+        using var transaction = new TDengineTransaction(connection);
+
+        Assert.Same(connection, transaction.Connection);
+        Assert.Equal(IsolationLevel.Unspecified, transaction.IsolationLevel);
+        Assert.Throws<NotSupportedException>(() => transaction.Commit());
+        Assert.Throws<NotSupportedException>(() => transaction.Rollback());
+    }
+
+    [Fact]
+    public void DataAdapterEventsRejectUseAfterDispose()
+    {
+        var adapter = new TDengineDataAdapter();
+        EventHandler<RowUpdatingEventArgs> updating = (_, _) => { };
+        EventHandler<RowUpdatedEventArgs> updated = (_, _) => { };
+
+        adapter.RowUpdating += updating;
+        adapter.RowUpdating -= updating;
+        adapter.RowUpdated += updated;
+        adapter.RowUpdated -= updated;
+
+        adapter.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => adapter.RowUpdating += updating);
+        Assert.Throws<ObjectDisposedException>(() => adapter.RowUpdated += updated);
     }
 }
