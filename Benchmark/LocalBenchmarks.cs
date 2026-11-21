@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using BenchmarkDotNet.Attributes;
+using NewLife.Serialization;
 using NewLife.TDengine;
 using NewLife.TDengine.Data;
 using NewLife.TDengine.Rest;
@@ -16,6 +17,8 @@ public class LocalBenchmarks
     private TdColumn[] _columns = null!;
     private Byte[] _block = null!;
     private String _json = null!;
+    private Byte[] _jsonBytes = null!;
+    private Byte[] _smallBytes = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -28,13 +31,21 @@ public class LocalBenchmarks
         ];
         _block = BuildBlock(1000);
         _json = BuildRestJson(1000);
+        _jsonBytes = Encoding.UTF8.GetBytes(_json);
+        _smallBytes = Encoding.UTF8.GetBytes("{\"code\":0,\"column_meta\":[[\"ts\",\"TIMESTAMP\",8],[\"v\",\"INT\",4],[\"name\",\"NCHAR\",32]],\"data\":[[\"2022-06-29T05:50:55.401Z\",42,\"abc\"]],\"rows\":1}");
     }
 
     [Benchmark(Description = "参数转义为 SQL 字面量")]
     public String ParameterLiteral() => TDengineCommand.ToLiteral("O'Reilly \"quoted\"\n中文");
 
     [Benchmark(Description = "REST 解析 1000 行 JSON")]
-    public TdResult ParseRest() => RestSession.ParseResponse(_json);
+    public TdResult ParseRest() => RestSession.ParseResponse(_jsonBytes, 200);
+
+    [Benchmark(Description = "REST 解析点查响应")]
+    public TdResult ParseRestSmall() => RestSession.ParseResponse(_smallBytes, 200);
+
+    [Benchmark(Description = "JsonParser 解码 1000 行 JSON")]
+    public IDictionary<String, Object?>? ParseRestJsonParser() => JsonParser.Decode(_json);
 
     [Benchmark(Description = "WS 解析 1000 行二进制块")]
     public Object?[][] ParseBlock() => new WsBlockReader(_block, _columns, 0).ReadAll();
