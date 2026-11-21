@@ -113,6 +113,142 @@ public class WsBlockReaderTests
         Assert.Equal(4, rows[3][0]);
     }
 
+    [Fact]
+    [System.ComponentModel.DisplayName("按列类型无装箱读取定长与字符串列")]
+    public void TryReadTypedValues()
+    {
+        var block = BuildTypedBlock();
+        var columns = new[]
+        {
+            TdColumn.Create("ts", TdDataType.Timestamp, 8),
+            TdColumn.Create("i", TdDataType.Int, 4),
+            TdColumn.Create("b", TdDataType.BigInt, 8),
+            TdColumn.Create("n", TdDataType.NChar, 16),
+        };
+        var reader = new WsBlockReader(block, columns, 0, TimeZoneInfo.Utc);
+
+        Assert.True(reader.TryReadDateTime(0, 0, out var ts0));
+        Assert.Equal(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(1700000000000), ts0);
+
+        Assert.True(reader.TryReadInt32(0, 1, out var i0));
+        Assert.Equal(10, i0);
+        Assert.False(reader.TryReadInt32(1, 1, out _));
+
+        Assert.True(reader.TryReadInt64(0, 2, out var b0));
+        Assert.Equal(100L, b0);
+
+        // BigInt 收窄到 Int32 可能溢出，不安全，回退给调用方转换；Int 放宽到 Int64 安全
+        Assert.False(reader.TryReadInt32(0, 2, out _));
+        Assert.True(reader.TryReadInt64(0, 1, out var i0AsInt64));
+        Assert.Equal(10L, i0AsInt64);
+
+        Assert.True(reader.TryReadString(0, 3, out var n0));
+        Assert.Equal("ab", n0);
+        Assert.False(reader.TryReadString(1, 3, out _));
+
+        // 列类型不匹配时回退给调用方转换
+        Assert.False(reader.TryReadInt32(0, 3, out _));
+        Assert.False(reader.TryReadDouble(0, 1, out _));
+        Assert.False(reader.TryReadBoolean(0, 1, out _));
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("按需解码行数据源跨越多个块")]
+    public void RowSourceAcrossBlocks()
+    {
+        var columns = new[] { TdColumn.Create("v", TdDataType.Int, 4) };
+        var blocks = new List<(Byte[] Data, Int32 Offset)>
+        {
+            (BuildIntBlock(2, 1, 2, 0x00), 0),
+            (BuildIntBlock(2, 3, 4, 0x00), 0),
+        };
+        var source = new WsRowSource(blocks, columns, 0, TimeZoneInfo.Utc);
+
+        Assert.Equal(4, source.RowCount);
+        Assert.Equal(1, source.GetValue(0, 0));
+        Assert.Equal(3, source.GetValue(2, 0));
+        Assert.Equal(4, source.GetValue(3, 0));
+
+        var rows = source.Materialize();
+        Assert.Equal(4, rows.Length);
+        Assert.Equal(2, rows[1][0]);
+        Assert.Equal(4, rows[3][0]);
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("结果集只按行取值时不物化整份行数组")]
+    public void LazyResultRows()
+    {
+        var columns = new[] { TdColumn.Create("v", TdDataType.Int, 4) };
+        var blocks = new List<(Byte[] Data, Int32 Offset)> { (BuildIntBlock(2, 10, 20, 0x00), 0) };
+        var result = TdResult.FromSource(columns, new WsRowSource(blocks, columns, 0, TimeZoneInfo.Utc));
+
+        // 行数直读数据源，不触发行数组
+        Assert.Equal(2, result.RowCount);
+        Assert.Equal("Columns=1, Rows=2", result.ToString());
+
+        var rows = result.Rows;
+        Assert.Equal(2, rows.Length);
+        Assert.Equal(10, rows[0][0]);
+        Assert.Same(rows, result.Rows);
+        Assert.Same(rows, result.Rows);
+    }
+
+    private static Byte[] BuildTypedBlock()
+    {
+        const Int32 rows = 2;
+        const Int32 cols = 4;
+        const Int32 lengthOffset = 28 + cols * 5;
+        const Int32 dataOffset = lengthOffset + cols * 4;
+
+        // 定长列长度为 rows*size，变长列为偏移数组 + 数据区
+        const Int32 tsSize = rows * 8;
+        const Int32 intSize = rows * 4;
+        const Int32 bigSize = rows * 8;
+        var text = System.Text.Encoding.UTF32.GetBytes("ab");
+        const Int32 varSize = 2 + 8;
+
+        var block = new Byte[dataOffset + (1 + tsSize) + (1 + intSize) + (1 + bigSize) + (rows * 4 + varSize)];
+        TdBinary.WriteInt32LE(block, 0, 1);
+        TdBinary.WriteInt32LE(block, 4, block.Length);
+        TdBinary.WriteInt32LE(block, 8, rows);
+        TdBinary.WriteInt32LE(block, 12, cols);
+        TdBinary.WriteInt32LE(block, 16, 0);
+        TdBinary.WriteUInt64LE(block, 20, 0);
+
+        block[28] = (Byte)TdDataType.Timestamp;
+        block[33] = (Byte)TdDataType.Int;
+        block[38] = (Byte)TdDataType.BigInt;
+        block[43] = (Byte)TdDataType.NChar;
+
+        TdBinary.WriteInt32LE(block, lengthOffset, tsSize);
+        TdBinary.WriteInt32LE(block, lengthOffset + 4, intSize);
+        TdBinary.WriteInt32LE(block, lengthOffset + 8, bigSize);
+        TdBinary.WriteInt32LE(block, lengthOffset + 12, varSize);
+
+        var offset = dataOffset;
+        block[offset] = 0x00;
+        TdBinary.WriteUInt64LE(block, offset + 1, 1700000000000);
+        TdBinary.WriteUInt64LE(block, offset + 9, 1700000001000);
+        offset += 1 + tsSize;
+
+        block[offset] = 0x40;
+        TdBinary.WriteInt32LE(block, offset + 1, 10);
+        TdBinary.WriteInt32LE(block, offset + 5, 20);
+        offset += 1 + intSize;
+
+        block[offset] = 0x00;
+        TdBinary.WriteUInt64LE(block, offset + 1, 100);
+        TdBinary.WriteUInt64LE(block, offset + 9, 200);
+        offset += 1 + bigSize;
+
+        TdBinary.WriteInt32LE(block, offset, 0);
+        TdBinary.WriteInt32LE(block, offset + 4, -1);
+        TdBinary.WriteUInt16LE(block, offset + rows * 4, 8);
+        Buffer.BlockCopy(text, 0, block, offset + rows * 4 + 2, text.Length);
+        return block;
+    }
+
     private static Byte[] BuildTwoFixedColumns()
     {
         const Int32 rows = 2;

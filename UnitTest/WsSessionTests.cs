@@ -263,9 +263,67 @@ public class WsSessionTests
         }
     }
 
-    private static Int64 GetReqId(String json)
+    [Fact]
+    [System.ComponentModel.DisplayName("/ws 原生二进制协议：块与完成标志同帧返回")]
+    public async Task QueryServerVersion_NativeFinishedWithBlock()
     {
-        var match = Regex.Match(json, "\"req_id\"\\s*:\\s*(\\d+)");
+        var port = GetFreePort();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        Exception? serverError = null;
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                var context = await listener.GetContextAsync();
+                var wsContext = await context.AcceptWebSocketAsync(null);
+                var socket = wsContext.WebSocket;
+
+                var conn = await ReceiveAsync(socket);
+                var connReqId = GetReqId(Encoding.UTF8.GetString(conn.Data));
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"conn\",\"req_id\":{connReqId},\"version\":\"3.3.6.13\"}}");
+
+                var query = await ReceiveAsync(socket);
+                var queryReqId = BitConverter.ToUInt64(query.Data, 0);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"binary_query\",\"req_id\":{queryReqId},\"id\":1,\"is_update\":false,\"affected_rows\":0,\"fields_count\":1,\"fields_names\":[\"server_version\"],\"fields_types\":[8],\"fields_lengths\":[32],\"precision\":0}}");
+
+                // 一次取块就带完成标志，驱动必须收下块而不是丢弃
+                var fetch = await ReceiveAsync(socket);
+                Assert.Equal(WebSocketMessageType.Binary, fetch.Type);
+                await SendBinaryAsync(socket, BuildNativeFetchResponse(BuildStringBlock("3.0.0.0"), finished: true));
+
+                socket.Abort();
+            }
+            catch (Exception ex)
+            {
+                serverError = ex;
+            }
+        });
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            var builder = new TDengineConnectionStringBuilder { Server = $"ws://127.0.0.1:{port}" };
+            using var session = new WsSession(builder);
+            await session.OpenAsync(cts.Token);
+
+            var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cts.Token);
+            Assert.Equal(1, result.RowCount);
+            Assert.Equal("3.0.0.0", Encoding.UTF8.GetString((Byte[])result.Rows[0][0]!));
+
+            await server.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(serverError);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static Int64 GetReqId(String json)
+    {        var match = Regex.Match(json, "\"req_id\"\\s*:\\s*(\\d+)");
         Assert.True(match.Success);
         return Int64.Parse(match.Groups[1].Value);
     }
@@ -321,7 +379,7 @@ public class WsSessionTests
     /// <summary>构造 /ws 取块响应：51 字节头部 + 可选 raw block</summary>
     private static Byte[] BuildNativeFetchResponse(Byte[]? block, Boolean finished)
     {
-        var length = finished ? 51 : 55 + block!.Length;
+        var length = block == null ? 51 : 55 + block.Length;
         var response = new Byte[length];
         TdBinary.WriteUInt64LE(response, 0, 0);      // Flag
         TdBinary.WriteUInt64LE(response, 8, 7);      // Action
@@ -332,9 +390,9 @@ public class WsSessionTests
         TdBinary.WriteInt32LE(response, 38, 0);      // MessageLen
         TdBinary.WriteUInt64LE(response, 42, 1);     // ResultID
         response[50] = (Byte)(finished ? 1 : 0);     // Finished
-        if (finished) return response;
+        if (block == null) return response;
 
-        TdBinary.WriteInt32LE(response, 51, block!.Length);
+        TdBinary.WriteInt32LE(response, 51, block.Length);
         Buffer.BlockCopy(block, 0, response, 55, block.Length);
         return response;
     }
