@@ -112,6 +112,9 @@ public class ServerBenchmarks
 
     // 查询：点查 / 范围扫描 / 聚合 / 时间窗口
 
+    [Benchmark(Description = "WS 写入 1000 行（Schemaless）")]
+    public Int32 Insert1000_Schemaless() => InsertSchemaless(_ws, 1000);
+
     [Benchmark(Description = "REST 点查")]
     public Object? Point_Rest() => Scalar(_rest, $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'");
 
@@ -170,6 +173,22 @@ public class ServerBenchmarks
         }
 
         return ExecuteNonQuery(connection, builder.ToString());
+    }
+
+    /// <summary>行协议写入：measurement,tag=value field=value timestamp</summary>
+    private Int32 InsertSchemaless(TDengineConnection connection, Int32 count)
+    {
+        var builder = new StringBuilder(count * 48);
+        for (var i = 0; i < count; i++)
+        {
+            if (i > 0) builder.Append('\n');
+            var id = Interlocked.Increment(ref _id);
+            builder.Append("nl_st,dev=d1 v=").Append(id).Append("i ").Append(1700000000000L + id);
+        }
+
+        connection.WriteSchemalessAsync(builder.ToString()).GetAwaiter().GetResult();
+
+        return count;
     }
 
     /// <summary>点查 SQL</summary>

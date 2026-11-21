@@ -38,6 +38,38 @@ public class SchemalessTests
     }
 
     [Fact]
+    [System.ComponentModel.DisplayName("Schemaless 报文按 JSON 规则转义特殊字符")]
+    public async Task Request_EscapesSpecialCharacters()
+    {
+        using var server = new FakeWs();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Database = "nl_sml",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+        };
+
+        // 引号、反斜杠、换行、制表、控制字符、中文与 emoji 都要能原样往返
+        var payload = "weather,city=sh temp=1.5 1700000000000\nweather,city=\"bj\\\\x\" temp=2.5 1700000001000\n中文=测试\ttab:\u0001 emoji:😀";
+
+        using var connection = new TDengineConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        await connection.WriteSchemalessAsync(payload);
+
+        var text = server.LastInsertText;
+        Assert.NotNull(text);
+
+        using var document = System.Text.Json.JsonDocument.Parse(text!);
+        var data = document.RootElement.GetProperty("args").GetProperty("data").GetString();
+        Assert.Equal(payload, data);
+    }
+
+    [Fact]
     [System.ComponentModel.DisplayName("Schemaless 服务端错误码转为驱动异常")]
     public async Task Error_IsMapped()
     {
