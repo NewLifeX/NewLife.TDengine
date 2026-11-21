@@ -162,6 +162,7 @@ public class DataReaderTests
         public TdConnectionMode Mode => TdConnectionMode.Rest;
         public String Server => "fake://";
         public String Database { get; set; } = "test";
+        public String ServerVersion => "3.3.6.13";
         public TdResult? Result { get; set; }
         public String? LastSql { get; private set; }
 

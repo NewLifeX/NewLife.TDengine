@@ -104,6 +104,7 @@ public class LiteralTests
         public TdConnectionMode Mode => TdConnectionMode.Rest;
         public String Server => "fake://";
         public String Database { get; set; } = "test";
+        public String ServerVersion => "3.3.6.13";
         public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<TdResult> ExecuteAsync(String sql, CancellationToken cancellationToken = default) => Task.FromResult(new TdResult());
         public void Close() { }
