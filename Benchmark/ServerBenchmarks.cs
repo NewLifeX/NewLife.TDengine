@@ -148,6 +148,21 @@ public class ServerBenchmarks
     [Benchmark(Description = "WS 读全列 10 万行")]
     public Int32 ScanAll100k_WebSocket() => ScanAll(_ws, 100000);
 
+    [Benchmark(Description = "WS 极简查询 SELECT SERVER_VERSION()")]
+    public Object? Trivial_WebSocket() => Scalar(_ws, "SELECT SERVER_VERSION()");
+
+    [Benchmark(Description = "WS 极简查询（无命令超时）")]
+    public Object? Trivial_WebSocket_NoTimeout() => ScalarNoTimeout(_ws, "SELECT SERVER_VERSION()");
+
+    [Benchmark(Description = "REST Fill 点查")]
+    public Int32 FillPoint_Rest() => Fill(_rest, PointSql());
+
+    [Benchmark(Description = "WS Fill 点查")]
+    public Int32 FillPoint_WebSocket() => Fill(_ws, PointSql());
+
+    [Benchmark(Description = "WS Fill 1 万行")]
+    public Int32 Fill10k_WebSocket() => Fill(_ws, "SELECT ts, v, temp, name FROM t_big LIMIT 10000");
+
     [Benchmark(Description = "REST 聚合 100 万行")]
     public Int32 Aggregate_Rest() => Aggregate(_rest);
 
@@ -214,6 +229,32 @@ public class ServerBenchmarks
 
             return command.ExecuteScalar();
         }
+    }
+
+    /// <summary>不设命令超时的标量查询，用于区分 CTS/定时器开销</summary>
+    private static Object? ScalarNoTimeout(TDengineConnection connection, String sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.CommandTimeout = 0;
+
+        return command.ExecuteScalar();
+    }
+
+    /// <summary>用 DbDataAdapter.Fill 物化成 DataTable（XCode 的 DbSession 取数方式）</summary>
+    private static Int32 Fill(TDengineConnection connection, String sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.CommandTimeout = 300;
+
+        using var adapter = TDengineFactory.Instance.CreateDataAdapter();
+        adapter!.SelectCommand = command;
+
+        var table = new System.Data.DataTable();
+        adapter.Fill(table);
+
+        return table.Rows.Count;
     }
 
     /// <summary>逐列读取全部列（实体映射的典型取数方式）</summary>
