@@ -218,6 +218,7 @@ public sealed class WsSession : ITdSession
 
         // 先把所有二进制块收齐，交给行数据源按需解码
         var blocks = new List<(Byte[] Data, Int32 Offset)>();
+        var drained = false;
         try
         {
             while (true)
@@ -236,7 +237,11 @@ public sealed class WsSession : ITdSession
                 else
                 {
                     var fetch = await FetchAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
-                    if (fetch.Completed) break;
+                    if (fetch.Completed)
+                    {
+                        drained = true;
+                        break;
+                    }
 
                     var block = await FetchBlockAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
                     if (block == null) break;
@@ -254,12 +259,17 @@ public sealed class WsSession : ITdSession
                     blocks.Add((data, offset));
                 }
 
-                if (data == null || finished) break;
+                if (data == null || finished)
+                {
+                    drained = finished;
+                    break;
+                }
             }
         }
         finally
         {
-            await FreeResultAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
+            // 结果被取完时服务端已自动释放，不必再发一次 free_result，省掉一条报文
+            if (!drained) await FreeResultAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
         }
 
         // 按需解码：把块交给行数据源，读取器逐行取值时才解码，避免预先构造整份行数组
