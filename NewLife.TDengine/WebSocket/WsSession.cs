@@ -326,7 +326,7 @@ public sealed class WsSession : ITdSession
 
     private async Task<String> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken)
     {
-        var tcs = new TaskCompletionSource<String>();
+        var tcs = CreateCompletionSource<String>();
         _pending[reqId] = tcs;
 
         using var registration = cancellationToken.Register(() =>
@@ -352,7 +352,7 @@ public sealed class WsSession : ITdSession
     /// <remarks>fetch_block 的二进制响应不含 req_id，只能按发送顺序匹配；查询在 <see cref="_executeLock"/> 内串行执行，故同一时刻最多一个等待者。</remarks>
     private async Task<Byte[]> SendAndWaitBinaryAsync(Byte[] data, CancellationToken cancellationToken)
     {
-        var tcs = new TaskCompletionSource<Byte[]>();
+        var tcs = CreateCompletionSource<Byte[]>();
         _binaryPending = tcs;
 
         using var registration = cancellationToken.Register(() =>
@@ -393,7 +393,8 @@ public sealed class WsSession : ITdSession
                 var data = stream.ToArray();
                 if (result.MessageType == WebSocketMessageType.Binary)
                 {
-                    _binaryPending?.TrySetResult(data);
+                    var binary = _binaryPending;
+                    if (binary != null) SetResult(binary, data);
                 }
                 else if (result.MessageType == WebSocketMessageType.Text)
                 {
@@ -402,7 +403,7 @@ public sealed class WsSession : ITdSession
                     if (dic != null)
                     {
                         var reqId = GetUInt64(dic, "req_id");
-                        if (reqId > 0 && _pending.TryRemove(reqId, out var tcs)) tcs.TrySetResult(text);
+                        if (reqId > 0 && _pending.TryRemove(reqId, out var tcs)) SetResult(tcs, text);
                     }
                 }
             }
@@ -428,6 +429,26 @@ public sealed class WsSession : ITdSession
     }
 
     private UInt64 NextReqId() => (UInt64)Interlocked.Increment(ref _reqId);
+
+    /// <summary>创建响应等待源</summary>
+    /// <remarks>续延必须脱离接收循环线程执行，否则调用方同步等待（如 <c>DbDataAdapter.Fill</c>）会阻塞接收循环，把接收循环自己堵死。</remarks>
+    private static TaskCompletionSource<T> CreateCompletionSource<T>() =>
+#if NET45
+        new TaskCompletionSource<T>();
+#else
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+#endif
+
+    /// <summary>设置响应结果</summary>
+    private static void SetResult<T>(TaskCompletionSource<T> tcs, T value)
+    {
+#if NET45
+        // net45 没有 RunContinuationsAsynchronously，改由线程池完成，效果等价
+        ThreadPool.QueueUserWorkItem(_ => tcs.TrySetResult(value));
+#else
+        tcs.TrySetResult(value);
+#endif
+    }
 
     private void ThrowIfDisposed()
     {
