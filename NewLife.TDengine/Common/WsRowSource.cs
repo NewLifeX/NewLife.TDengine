@@ -15,6 +15,7 @@ internal sealed class WsRowSource : ITdRowSource
     private readonly TimeZoneInfo? _timeZone;
     private readonly Int32[] _starts;
     private readonly WsBlockReader?[] _readers;
+    private Int32 _lastIndex = -1;
 
     /// <summary>行数</summary>
     public Int32 RowCount { get; }
@@ -86,6 +87,10 @@ internal sealed class WsRowSource : ITdRowSource
 
     private Int32 FindBlock(Int32 row)
     {
+        // 顺序扫描命中同一块的占绝大多数，先试上次命中的块，省掉每次二分
+        var cached = _lastIndex;
+        if (cached >= 0 && cached < _starts.Length && _starts[cached] <= row && (cached + 1 == _starts.Length || _starts[cached + 1] > row)) return cached;
+
         var low = 0;
         var high = _starts.Length - 1;
         while (low < high)
@@ -95,6 +100,7 @@ internal sealed class WsRowSource : ITdRowSource
             else high = mid - 1;
         }
 
+        _lastIndex = low;
         return low;
     }
 
