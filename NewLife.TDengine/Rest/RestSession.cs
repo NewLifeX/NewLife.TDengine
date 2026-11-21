@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -82,11 +81,11 @@ public sealed class RestSession : ITdSession
         if (_builder.CommandTimeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.CommandTimeout));
 
         HttpResponseMessage response;
-        String? body;
+        Byte[] body;
         try
         {
             response = await _client.PostAsync(url, content, cts.Token).ConfigureAwait(false);
-            body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -132,165 +131,18 @@ public sealed class RestSession : ITdSession
     {
         if (body.IsNullOrWhiteSpace()) throw new TDengineException($"REST 响应为空（HTTP {statusCode}）");
 
-        var dic = JsonParser.Decode(body);
-        if (dic == null) throw new TDengineException($"无法解析 REST 响应：{body}");
-
-        var code = ToInt32(dic.TryGetValue("code", out var codeObj) ? codeObj : null);
-        if (code != 0)
-        {
-            var desc = dic.TryGetValue("desc", out var descObj) ? descObj + "" : body;
-            throw new TDengineException(code, desc);
-        }
-
-        var columns = new List<TdColumn>();
-        if (dic.TryGetValue("column_meta", out var metaObj) && metaObj is IList<Object> metas)
-        {
-            foreach (var item in metas)
-            {
-                if (item is not IList<Object> meta || meta.Count < 2) continue;
-
-                var name = meta[0] + "";
-                var typeName = meta[1] + "";
-                var length = meta.Count > 2 ? ToInt32(meta[2]) : 0;
-                var type = TdDataTypeHelper.Parse(typeName);
-                var column = new TdColumn { Name = name, DataType = type, Length = length };
-                if (type == TdDataType.Decimal)
-                {
-                    TdDataTypeHelper.ParseDecimal(typeName, out var precision, out var scale);
-                    column.Precision = precision;
-                    column.Scale = scale;
-                }
-                columns.Add(column);
-            }
-        }
-
-        var rows = new List<Object?[]>();
-        if (dic.TryGetValue("data", out var dataObj) && dataObj is IList<Object> data)
-        {
-            foreach (var item in data)
-            {
-                if (item is not IList<Object> row) continue;
-
-                var values = new Object?[columns.Count];
-                for (var i = 0; i < values.Length && i < row.Count; i++)
-                {
-                    values[i] = ConvertValue(row[i], columns[i]);
-                }
-                rows.Add(values);
-            }
-        }
-
-        var result = new TdResult
-        {
-            Columns = columns.ToArray(),
-            Rows = rows.ToArray(),
-        };
-
-        if (dic.TryGetValue("rows", out var rowsObj)) result.AffectedRows = ToInt64(rowsObj);
-        if (columns.Count == 1 && columns[0].Name.EqualIgnoreCase("affected_rows"))
-        {
-            result.IsUpdate = true;
-            if (result.Rows.Length > 0 && result.Rows[0].Length > 0) result.AffectedRows = ToInt64(result.Rows[0][0]);
-        }
-
-        return result;
+        return RestResponseReader.Parse(Encoding.UTF8.GetBytes(body), statusCode);
     }
 
-    private static Object? ConvertValue(Object? value, TdColumn column)
+    /// <summary>解析 REST 响应</summary>
+    /// <param name="body">UTF-8 响应正文</param>
+    /// <param name="statusCode">HTTP 状态码</param>
+    /// <returns></returns>
+    public static TdResult ParseResponse(Byte[] body, Int32 statusCode)
     {
-        if (value == null) return null;
+        if (body == null || body.Length == 0) throw new TDengineException($"REST 响应为空（HTTP {statusCode}）");
 
-        switch (column.DataType)
-        {
-            case TdDataType.Timestamp:
-                return ToDateTime(value);
-            case TdDataType.Bool:
-                return value is Boolean b ? b : ToInt32(value) != 0;
-            case TdDataType.TinyInt:
-                return Convert.ToSByte(value, CultureInfo.InvariantCulture);
-            case TdDataType.SmallInt:
-                return Convert.ToInt16(value, CultureInfo.InvariantCulture);
-            case TdDataType.Int:
-                return Convert.ToInt32(value, CultureInfo.InvariantCulture);
-            case TdDataType.BigInt:
-                return Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            case TdDataType.UTinyInt:
-                return Convert.ToByte(value, CultureInfo.InvariantCulture);
-            case TdDataType.USmallInt:
-                return Convert.ToUInt16(value, CultureInfo.InvariantCulture);
-            case TdDataType.UInt:
-                return Convert.ToUInt32(value, CultureInfo.InvariantCulture);
-            case TdDataType.UBigInt:
-                return Convert.ToUInt64(value, CultureInfo.InvariantCulture);
-            case TdDataType.Float:
-                return Convert.ToSingle(value, CultureInfo.InvariantCulture);
-            case TdDataType.Double:
-                return Convert.ToDouble(value, CultureInfo.InvariantCulture);
-            case TdDataType.Decimal:
-            case TdDataType.Decimal64:
-                try
-                {
-                    return Convert.ToDecimal(value, CultureInfo.InvariantCulture);
-                }
-                catch (OverflowException)
-                {
-                    return Convert.ToString(value, CultureInfo.InvariantCulture);
-                }
-            case TdDataType.Binary:
-            case TdDataType.Json:
-                return value is String str ? Encoding.UTF8.GetBytes(str) : value;
-            case TdDataType.VarBinary:
-            case TdDataType.Geometry:
-            case TdDataType.Blob:
-            case TdDataType.MediumBlob:
-                return FromHex(value + "");
-            case TdDataType.NChar:
-                return value + "";
-            default:
-                return value;
-        }
-    }
-
-    private static DateTime ToDateTime(Object value)
-    {
-        if (value is DateTime dt) return ToLocal(dt);
-        if (value is DateTimeOffset dto) return TimeZoneInfo.ConvertTime(dto, TimeZoneInfo.Local).DateTime;
-        if (value is Int64 or Int32)
-        {
-            var milliseconds = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            var utc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(milliseconds);
-            return TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local);
-        }
-
-        if (DateTime.TryParse(value + "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var result)) return ToLocal(result);
-
-        return DateTime.MinValue;
-    }
-
-    /// <summary>REST 默认返回 UTC 时间（小写 z 结尾），统一转换为本地时间，与 WebSocket 行为一致</summary>
-    private static DateTime ToLocal(DateTime time) => time.Kind == DateTimeKind.Utc ? TimeZoneInfo.ConvertTimeFromUtc(time, TimeZoneInfo.Local) : time;
-
-    private static Byte[] FromHex(String? hex)
-    {
-        if (hex.IsNullOrEmpty()) return [];
-
-        var text = hex.Trim();
-        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) text = text.Substring(2);
-        if (text.Length % 2 != 0) return [];
-
-        var buffer = new Byte[text.Length / 2];
-        for (var i = 0; i < buffer.Length; i++)
-        {
-            if (!Byte.TryParse(text.Substring(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)) return [];
-            buffer[i] = value;
-        }
-        return buffer;
-    }
-
-    private static Int32 ToInt32(Object? value)
-    {
-        if (value == null) return 0;
-        return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        return RestResponseReader.Parse(body, statusCode);
     }
 
     /// <summary>BINARY/VARCHAR 列返回字节数组，按 UTF-8 还原为文本</summary>
@@ -300,12 +152,6 @@ public sealed class RestSession : ITdSession
         Byte[] bytes => Encoding.UTF8.GetString(bytes),
         _ => value + "",
     };
-
-    private static Int64 ToInt64(Object? value)
-    {
-        if (value == null) return 0;
-        return Convert.ToInt64(value, CultureInfo.InvariantCulture);
-    }
 
     private void ThrowIfDisposed()
     {

@@ -158,4 +158,66 @@ public class RestSessionTests
         Assert.Equal(0, result.FieldCount);
         Assert.Equal(0, result.RowCount);
     }
+
+    [Fact]
+    public void ParseUBigIntBeyondInt64()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"u\",\"BIGINT UNSIGNED\",8]],\"data\":[[18446744073709551615]],\"rows\":1}");
+
+        Assert.Equal(UInt64.MaxValue, result.Rows[0][0]);
+    }
+
+    [Fact]
+    public void ParseFieldOrderIndependent()
+    {
+        var result = RestSession.ParseResponse("{\"data\":[[\"2022-06-29T05:50:55.401Z\",42]],\"rows\":1,\"code\":0,\"column_meta\":[[\"ts\",\"TIMESTAMP\",8],[\"v\",\"INT\",4]]}");
+
+        Assert.Equal(2, result.Columns.Length);
+        Assert.Equal(TdDataType.Timestamp, result.Columns[0].DataType);
+        Assert.Equal(42, result.Rows[0][1]);
+    }
+
+    [Fact]
+    public void ParseNullAndEscapedValues()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"s\",\"NCHAR\",32],[\"b\",\"BINARY\",32],[\"v\",\"INT\",4]],\"data\":[[\"a\\\"b\",null,null],[\"中文\",\"x y\",1]],\"rows\":2}");
+
+        Assert.Equal("a\"b", result.Rows[0][0]);
+        Assert.Null(result.Rows[0][1]);
+        Assert.Null(result.Rows[0][2]);
+        Assert.Equal("中文", result.Rows[1][0]);
+        Assert.Equal(new Byte[] { (Byte)'x', (Byte)' ', (Byte)'y' }, result.Rows[1][1]);
+        Assert.Equal(1, result.Rows[1][2]);
+    }
+
+    [Fact]
+    public void ParseUnknownFields()
+    {
+        var result = RestSession.ParseResponse("{\"timing\":{\"a\":[1,2]},\"code\":0,\"column_meta\":[[\"v\",\"INT\",4]],\"data\":[[7]],\"rows\":1,\"extra\":[{\"x\":\"y\"}]}");
+
+        Assert.Single(result.Columns);
+        Assert.Equal(7, result.Rows[0][0]);
+    }
+
+    [Fact]
+    public void ParseNumericCellTypes()
+    {
+        var result = RestSession.ParseResponse("{\"code\":0,\"column_meta\":[[\"ti\",\"TINYINT\",1],[\"si\",\"SMALLINT\",2],[\"i\",\"INT\",4],[\"bi\",\"BIGINT\",8],[\"f\",\"FLOAT\",4],[\"d\",\"DOUBLE\",8],[\"ui\",\"INT UNSIGNED\",4]],\"data\":[[1,2,3,4,1.5,2.5,6]],\"rows\":1}");
+
+        Assert.IsType<SByte>(result.Rows[0][0]);
+        Assert.IsType<Int16>(result.Rows[0][1]);
+        Assert.IsType<Int32>(result.Rows[0][2]);
+        Assert.IsType<Int64>(result.Rows[0][3]);
+        Assert.IsType<Single>(result.Rows[0][4]);
+        Assert.IsType<Double>(result.Rows[0][5]);
+        Assert.IsType<UInt32>(result.Rows[0][6]);
+    }
+
+    [Fact]
+    public void ParseTruncated()
+    {
+        Assert.Throws<TDengineException>(() => RestSession.ParseResponse("{\"code\":0,\"column_meta\":[["));
+
+        Assert.Throws<TDengineException>(() => RestSession.ParseResponse(""));
+    }
 }

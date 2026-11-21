@@ -12,16 +12,20 @@ namespace NewLife.TDengine.WebSocket;
 /// </remarks>
 public sealed class WsSession : ITdSession
 {
+    /// <summary>fetch_block 二进制响应前缀长度：8 字节耗时 + 8 字节结果编号</summary>
+    private const Int32 BlockHeaderSize = 16;
+
     private readonly TDengineConnectionStringBuilder _builder;
     private readonly TimeZoneInfo _timeZone;
     private readonly SemaphoreSlim _openLock = new(1, 1);
     private readonly SemaphoreSlim _executeLock = new(1, 1);
-    private readonly ConcurrentDictionary<UInt64, TaskCompletionSource<String>> _pending = new();
+    private readonly ConcurrentDictionary<UInt64, TaskCompletionSource<WsResponse>> _pending = new();
 
     private ClientWebSocket _client;
     private CancellationTokenSource? _receiveCts;
     private Task? _receiveTask;
     private TaskCompletionSource<Byte[]>? _binaryPending;
+    private Byte[] _receiveBuffer = new Byte[8192];
     private Int64 _reqId = DateTime.Now.Ticks;
     private Boolean _opened;
     private Boolean _disposed;
@@ -107,20 +111,26 @@ public sealed class WsSession : ITdSession
             _receiveCts = new CancellationTokenSource();
             _receiveTask = Task.Run(() => ReceiveLoopAsync(_receiveCts.Token));
 
-            var args = new Dictionary<String, Object?>
+            var args = new StringBuilder(128);
+            args.Append("\"user\":");
+            TdJson.AppendString(args, _builder.Username);
+            args.Append(",\"password\":");
+            TdJson.AppendString(args, _builder.Password);
+            args.Append(",\"db\":");
+            TdJson.AppendString(args, _database);
+            args.Append(",\"tz\":");
+            TdJson.AppendString(args, _builder.Timezone);
+            args.Append(",\"app\":");
+            TdJson.AppendString(args, _builder.ApplicationName);
+            args.Append(",\"connector\":\"newlife-tdengine\"");
+            if (!_builder.Token.IsNullOrWhiteSpace())
             {
-                ["user"] = _builder.Username,
-                ["password"] = _builder.Password,
-                ["db"] = _database,
-                ["tz"] = _builder.Timezone,
-                ["app"] = _builder.ApplicationName,
-                ["connector"] = "newlife-tdengine",
-            };
-            if (!_builder.Token.IsNullOrWhiteSpace()) args["bearer_token"] = _builder.Token;
+                args.Append(",\"bearer_token\":");
+                TdJson.AppendString(args, _builder.Token);
+            }
 
-            var response = await SendJsonAsync("conn", args, cts.Token).ConfigureAwait(false);
-            var code = GetInt32(response, "code");
-            if (code != 0) throw new TDengineException(code, GetString(response, "message") ?? "WebSocket 连接失败");
+            var response = await SendJsonAsync("conn", args.ToString(), cts.Token).ConfigureAwait(false);
+            if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "WebSocket 连接失败");
 
             _opened = true;
             _databaseChanged = false;
@@ -171,7 +181,9 @@ public sealed class WsSession : ITdSession
         if (query.IsUpdate) return TdResult.FromAffected(query.AffectedRows);
         if (query.ResultId == 0 || query.Columns.Length == 0) return new TdResult { AffectedRows = query.AffectedRows };
 
-        var rows = new List<Object?[]>();
+        // 先把所有二进制块收齐，按块头行数一次性分配结果数组，避免 List 扩容与 ToArray 复制
+        var blocks = new List<Byte[]>();
+        var count = 0;
         try
         {
             while (true)
@@ -180,10 +192,13 @@ public sealed class WsSession : ITdSession
                 if (fetch.Completed) break;
 
                 var block = await FetchBlockAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
-                if (block == null || block.Length == 0) break;
+                if (block == null || block.Length <= BlockHeaderSize) break;
 
-                var reader = new WsBlockReader(block, query.Columns, query.Precision, _timeZone);
-                rows.AddRange(reader.ReadAll());
+                var rows = WsBlockReader.PeekRows(block, BlockHeaderSize);
+                if (rows <= 0) break;
+
+                count += rows;
+                blocks.Add(block);
             }
         }
         finally
@@ -191,47 +206,62 @@ public sealed class WsSession : ITdSession
             await FreeResultAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
         }
 
+        var all = new Object?[count][];
+        var offset = 0;
+        foreach (var block in blocks)
+        {
+            var reader = new WsBlockReader(block, BlockHeaderSize, block.Length, query.Columns, query.Precision, _timeZone);
+            offset += reader.ReadAll(all, offset);
+        }
+
         return new TdResult
         {
             Columns = query.Columns,
-            Rows = rows.ToArray(),
+            Rows = all,
         };
     }
 
     private async Task<WsQueryResult> QueryAsync(String sql, CancellationToken cancellationToken)
     {
-        var dic = await SendJsonAsync("query", new Dictionary<String, Object?> { ["sql"] = sql }, cancellationToken).ConfigureAwait(false);
-        var code = GetInt32(dic, "code");
-        if (code != 0) throw new TDengineException(code, GetString(dic, "message") ?? "WebSocket 查询失败");
+        // 直接拼装报文，避免 SQL 先写进临时字符串再复制一次
+        var reqId = NextReqId();
+        var builder = new StringBuilder(48 + sql.Length + 16);
+        builder.Append("{\"action\":\"query\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture)).Append(",\"sql\":");
+        TdJson.AppendString(builder, sql);
+        builder.Append("}}");
+
+        var json = builder.ToString();
+        var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), reqId, cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "WebSocket 查询失败");
 
         var result = new WsQueryResult
         {
-            IsUpdate = GetBoolean(dic, "is_update"),
-            AffectedRows = GetInt64(dic, "affected_rows"),
-            ResultId = GetUInt64(dic, "id"),
-            Precision = GetInt32(dic, "precision"),
+            IsUpdate = response.IsUpdate,
+            AffectedRows = response.AffectedRows,
+            ResultId = response.Id,
+            Precision = response.Precision,
         };
 
-        var count = GetInt32(dic, "fields_count");
+        var names = response.Names;
+        var count = names?.Count ?? 0;
         if (count > 0 && !result.IsUpdate)
         {
-            var names = GetList(dic, "fields_names");
-            var types = GetList(dic, "fields_types");
-            var lengths = GetList(dic, "fields_lengths");
-            var precisions = GetList(dic, "fields_precisions");
-            var scales = GetList(dic, "fields_scales");
+            var types = response.Types;
+            var lengths = response.Lengths;
+            var precisions = response.Precisions;
+            var scales = response.Scales;
 
             var columns = new TdColumn[count];
             for (var i = 0; i < count; i++)
             {
-                var type = TdDataTypeHelper.FromCode(i < types.Count ? ToInt32(types[i]) : 0);
+                var type = TdDataTypeHelper.FromCode(GetAt(types, i));
                 var column = new TdColumn
                 {
-                    Name = i < names.Count ? names[i] + "" : String.Empty,
+                    Name = names![i] ?? String.Empty,
                     DataType = type,
-                    Length = i < lengths.Count ? ToInt32(lengths[i]) : 0,
-                    Precision = i < precisions.Count ? (Byte)ToInt32(precisions[i]) : (Byte)0,
-                    Scale = i < scales.Count ? (Byte)ToInt32(scales[i]) : (Byte)0,
+                    Length = GetAt(lengths, i),
+                    Precision = (Byte)GetAt(precisions, i),
+                    Scale = (Byte)GetAt(scales, i),
                 };
                 columns[i] = column;
             }
@@ -243,37 +273,25 @@ public sealed class WsSession : ITdSession
 
     private async Task<WsFetchResult> FetchAsync(UInt64 resultId, CancellationToken cancellationToken)
     {
-        var dic = await SendJsonAsync("fetch", new Dictionary<String, Object?> { ["id"] = (Int64)resultId }, cancellationToken).ConfigureAwait(false);
-        var code = GetInt32(dic, "code");
-        if (code != 0) throw new TDengineException(code, GetString(dic, "message") ?? "WebSocket fetch 失败");
+        var response = await SendJsonAsync("fetch", "\"id\":" + resultId.ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "WebSocket fetch 失败");
 
         return new WsFetchResult
         {
-            Completed = GetBoolean(dic, "completed"),
-            Rows = GetInt32(dic, "rows"),
+            Completed = response.Completed,
+            Rows = response.Rows,
         };
     }
 
+    /// <summary>取一块二进制结果</summary>
+    /// <remarks>返回值包含前 16 字节的耗时与结果编号前缀，由 <see cref="WsBlockReader"/> 按偏移解析，避免整块复制一次。</remarks>
     private async Task<Byte[]?> FetchBlockAsync(UInt64 resultId, CancellationToken cancellationToken)
     {
         var reqId = NextReqId();
-        var message = new Dictionary<String, Object?>
-        {
-            ["action"] = "fetch_block",
-            ["args"] = new Dictionary<String, Object?>
-            {
-                ["req_id"] = (Int64)reqId,
-                ["id"] = (Int64)resultId,
-            },
-        };
+        var json = BuildMessage("fetch_block", "\"id\":" + resultId.ToString(CultureInfo.InvariantCulture), reqId);
+        var data = await SendAndWaitBinaryAsync(Encoding.UTF8.GetBytes(json), cancellationToken).ConfigureAwait(false);
 
-        var data = await SendAndWaitBinaryAsync(Encoding.UTF8.GetBytes(message.ToJson()), cancellationToken).ConfigureAwait(false);
-        // 二进制响应前 16 字节为耗时与结果编号，随后是 raw block
-        if (data.Length <= 16) return null;
-
-        var block = new Byte[data.Length - 16];
-        Buffer.BlockCopy(data, 16, block, 0, block.Length);
-        return block;
+        return data.Length <= BlockHeaderSize ? null : data;
     }
 
     private async Task FreeResultAsync(UInt64 resultId, CancellationToken cancellationToken)
@@ -284,16 +302,8 @@ public sealed class WsSession : ITdSession
         // 这里只发不等，避免为不存在的编号空等超时。
         try
         {
-            var message = new Dictionary<String, Object?>
-            {
-                ["action"] = "free_result",
-                ["args"] = new Dictionary<String, Object?>
-                {
-                    ["req_id"] = (Int64)NextReqId(),
-                    ["id"] = (Int64)resultId,
-                },
-            };
-            await SendAsync(Encoding.UTF8.GetBytes(message.ToJson()), WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
+            var json = BuildMessage("free_result", "\"id\":" + resultId.ToString(CultureInfo.InvariantCulture), NextReqId());
+            await SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -301,21 +311,26 @@ public sealed class WsSession : ITdSession
         }
     }
 
-    private async Task<IDictionary<String, Object?>> SendJsonAsync(String action, IDictionary<String, Object?> args, CancellationToken cancellationToken)
+    private async Task<WsResponse> SendJsonAsync(String action, String args, CancellationToken cancellationToken)
     {
         var reqId = NextReqId();
-        args["req_id"] = (Int64)reqId;
+        var json = BuildMessage(action, args, reqId);
 
-        var message = new Dictionary<String, Object?>
-        {
-            ["action"] = action,
-            ["args"] = args,
-        };
-        var json = message.ToJson();
-        var text = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), reqId, cancellationToken).ConfigureAwait(false);
-
-        return JsonParser.Decode(text) ?? throw new TDengineException($"无法解析 WebSocket {action} 响应");
+        return await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), reqId, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>拼装 <c>{"action":...,"args":{"req_id":...,...}}</c> 报文</summary>
+    private static String BuildMessage(String action, String args, UInt64 reqId)
+    {
+        var builder = new StringBuilder(48 + args.Length);
+        builder.Append("{\"action\":\"").Append(action).Append("\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture));
+        if (!args.IsNullOrEmpty()) builder.Append(',').Append(args);
+        builder.Append("}}");
+
+        return builder.ToString();
+    }
+
+    private static Int32 GetAt(List<Int32>? values, Int32 index) => values != null && index < values.Count ? values[index] : 0;
 
     private async Task SendAsync(Byte[] data, WebSocketMessageType messageType, CancellationToken cancellationToken)
     {
@@ -324,9 +339,9 @@ public sealed class WsSession : ITdSession
         await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<String> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken)
+    private async Task<WsResponse> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken)
     {
-        var tcs = CreateCompletionSource<String>();
+        var tcs = CreateCompletionSource<WsResponse>();
         _pending[reqId] = tcs;
 
         using var registration = cancellationToken.Register(() =>
@@ -375,36 +390,40 @@ public sealed class WsSession : ITdSession
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
-        var buffer = new Byte[8192];
+        var buffer = _receiveBuffer;
         try
         {
             while (_client.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
             {
-                using var stream = new MemoryStream();
+                var length = 0;
                 WebSocketReceiveResult result;
                 do
                 {
-                    result = await _client.ReceiveAsync(new ArraySegment<Byte>(buffer), cancellationToken).ConfigureAwait(false);
+                    if (length == buffer.Length)
+                    {
+                        Array.Resize(ref buffer, buffer.Length * 2);
+                        _receiveBuffer = buffer;
+                    }
+
+                    result = await _client.ReceiveAsync(new ArraySegment<Byte>(buffer, length, buffer.Length - length), cancellationToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close) throw new TDengineException("WebSocket 收到关闭帧");
 
-                    stream.Write(buffer, 0, result.Count);
+                    length += result.Count;
                 } while (!result.EndOfMessage);
 
-                var data = stream.ToArray();
+                // 二进制消息需要独立数组保留到结果集组装；文本消息直接在复用缓冲上解析，避免复制与字符串分配
                 if (result.MessageType == WebSocketMessageType.Binary)
                 {
+                    var data = new Byte[length];
+                    if (length > 0) Buffer.BlockCopy(buffer, 0, data, 0, length);
+
                     var binary = _binaryPending;
                     if (binary != null) SetResult(binary, data);
                 }
                 else if (result.MessageType == WebSocketMessageType.Text)
                 {
-                    var text = Encoding.UTF8.GetString(data);
-                    var dic = JsonParser.Decode(text);
-                    if (dic != null)
-                    {
-                        var reqId = GetUInt64(dic, "req_id");
-                        if (reqId > 0 && _pending.TryRemove(reqId, out var tcs)) SetResult(tcs, text);
-                    }
+                    if (WsResponse.TryParse(buffer, 0, length, out var response) && response.ReqId > 0 && _pending.TryRemove(response.ReqId, out var tcs))
+                        SetResult(tcs, response);
                 }
             }
         }
@@ -486,20 +505,6 @@ public sealed class WsSession : ITdSession
     }
 
     private static String EscapeIdentifier(String name) => name.Replace("`", "``");
-
-    private static IList<Object> GetList(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) && value is IList<Object> list ? list : new List<Object>();
-
-    private static Int32 GetInt32(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) && value != null ? Convert.ToInt32(value, CultureInfo.InvariantCulture) : 0;
-
-    private static Int64 GetInt64(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) && value != null ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : 0;
-
-    private static UInt64 GetUInt64(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) && value != null ? Convert.ToUInt64(value, CultureInfo.InvariantCulture) : 0;
-
-    private static Boolean GetBoolean(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) && value != null && Convert.ToBoolean(value, CultureInfo.InvariantCulture);
-
-    private static String? GetString(IDictionary<String, Object?> dic, String key) => dic.TryGetValue(key, out var value) ? value + "" : null;
-
-    private static Int32 ToInt32(Object? value) => value == null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
 
     private sealed class WsQueryResult
     {

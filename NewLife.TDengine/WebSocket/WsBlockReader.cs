@@ -17,6 +17,8 @@ public sealed class WsBlockReader
     private const Int32 ColInfoSize = 5;
 
     private readonly Byte[] _block;
+    private readonly Int32 _start;
+    private readonly Int32 _length;
     private readonly TdColumn[] _columns;
     private readonly Int32 _precision;
     private readonly TimeZoneInfo _tz;
@@ -37,13 +39,26 @@ public sealed class WsBlockReader
     /// <param name="precision">时间精度。0 毫秒、1 微秒、2 纳秒</param>
     /// <param name="timeZone">时区。默认本地时区</param>
     public WsBlockReader(Byte[] block, TdColumn[] columns, Int32 precision, TimeZoneInfo? timeZone = null)
+        : this(block, 0, block?.Length ?? 0, columns, precision, timeZone) { }
+
+    /// <summary>实例化</summary>
+    /// <param name="block">消息缓冲</param>
+    /// <param name="offset">块起始偏移。fetch_block 响应前 16 字节为耗时与结果编号</param>
+    /// <param name="length">消息总长度</param>
+    /// <param name="columns">查询返回的列元数据</param>
+    /// <param name="precision">时间精度。0 毫秒、1 微秒、2 纳秒</param>
+    /// <param name="timeZone">时区。默认本地时区</param>
+    public WsBlockReader(Byte[] block, Int32 offset, Int32 length, TdColumn[] columns, Int32 precision, TimeZoneInfo? timeZone = null)
     {
         _block = block ?? throw new ArgumentNullException(nameof(block));
         _columns = columns ?? throw new ArgumentNullException(nameof(columns));
         _precision = precision;
         _tz = timeZone ?? TimeZoneInfo.Local;
 
-        if (block.Length < HeaderSize) throw new TDengineException("二进制结果块长度不足");
+        if (offset < 0 || offset > block.Length) throw new ArgumentOutOfRangeException(nameof(offset));
+        _start = offset;
+        _length = Math.Min(length, block.Length) - offset;
+        if (_length < HeaderSize) throw new TDengineException("二进制结果块长度不足");
 
         _rows = ReadInt32(8);
         _cols = ReadInt32(12);
@@ -59,33 +74,36 @@ public sealed class WsBlockReader
         for (var i = 0; i < _cols; i++)
         {
             var type = _columns[i].DataType;
-            if (type == TdDataType.Unknown) type = TdDataTypeHelper.FromCode(_block[HeaderSize + i * ColInfoSize]);
+            if (type == TdDataType.Unknown) type = TdDataTypeHelper.FromCode(ReadByte(HeaderSize + i * ColInfoSize));
 
             // 列长度数组保存“值区”字节数（定长列为 rows*size，变长列为含逐值长度前缀的数据区）。
             // 列数据前置元信息：定长列为 null 位图，变长列为 rows*4 的偏移数组（无位图）。
-            var length = ReadColSize(lengthOffset + i * 4);
+            var colSize = ReadColSize(lengthOffset + i * 4);
             var meta = type.IsVariableLength() ? _rows * 4 : _bitmapLen;
-            _offsets[i + 1] = _offsets[i] + meta + length;
+            _offsets[i + 1] = _offsets[i] + meta + colSize;
 
             // DECIMAL 的 scale/precision 不在 WS 查询元数据里，由结果块的列信息携带：scale(1) + precision(1)
             if (type is TdDataType.Decimal or TdDataType.Decimal64)
             {
-                if (_columns[i].Scale == 0) _columns[i].Scale = _block[HeaderSize + i * ColInfoSize + 1];
-                if (_columns[i].Precision == 0) _columns[i].Precision = _block[HeaderSize + i * ColInfoSize + 2];
+                if (_columns[i].Scale == 0) _columns[i].Scale = ReadByte(HeaderSize + i * ColInfoSize + 1);
+                if (_columns[i].Precision == 0) _columns[i].Precision = ReadByte(HeaderSize + i * ColInfoSize + 2);
             }
         }
     }
+
+    /// <summary>读取指定位置的单字节</summary>
+    private Byte ReadByte(Int32 offset) => _block[_start + offset];
 
     /// <summary>读取列长度。不同版本可能以宿主字节序或网络字节序写入，取合理者</summary>
     private Int32 ReadColSize(Int32 offset)
     {
         var value = ReadInt32(offset);
-        if (value >= 0 && value <= _block.Length) return value;
+        if (value >= 0 && value <= _length) return value;
 
-        var bigEndian = (_block[offset] << 24) | (_block[offset + 1] << 16) | (_block[offset + 2] << 8) | _block[offset + 3];
-        if (bigEndian >= 0 && bigEndian <= _block.Length) return bigEndian;
+        var bigEndian = (ReadByte(offset) << 24) | (ReadByte(offset + 1) << 16) | (ReadByte(offset + 2) << 8) | ReadByte(offset + 3);
+        if (bigEndian >= 0 && bigEndian <= _length) return bigEndian;
 
-        return Math.Max(0, Math.Min(value, _block.Length));
+        return Math.Max(0, Math.Min(value, _length));
     }
 
     /// <summary>读取所有行</summary>
@@ -93,6 +111,20 @@ public sealed class WsBlockReader
     public Object?[][] ReadAll()
     {
         var rows = new Object?[_rows][];
+        ReadAll(rows, 0);
+
+        return rows;
+    }
+
+    /// <summary>把行写入目标数组</summary>
+    /// <param name="rows">目标数组</param>
+    /// <param name="offset">写入起始位置</param>
+    /// <returns>写入行数</returns>
+    public Int32 ReadAll(Object?[][] rows, Int32 offset)
+    {
+        if (rows == null) throw new ArgumentNullException(nameof(rows));
+        if (offset < 0 || offset + _rows > rows.Length) throw new ArgumentOutOfRangeException(nameof(offset));
+
         for (var row = 0; row < _rows; row++)
         {
             var values = new Object?[_cols];
@@ -100,9 +132,27 @@ public sealed class WsBlockReader
             {
                 values[col] = Read(row, col);
             }
-            rows[row] = values;
+            rows[offset + row] = values;
         }
-        return rows;
+
+        return _rows;
+    }
+
+    /// <summary>读取块头中的行数</summary>
+    /// <param name="block">消息缓冲</param>
+    /// <param name="offset">块起始偏移</param>
+    /// <returns>行数</returns>
+    public static Int32 PeekRows(Byte[] block, Int32 offset)
+    {
+        if (block == null) throw new ArgumentNullException(nameof(block));
+        if (offset < 0 || offset + HeaderSize > block.Length) return 0;
+
+        var rows = BitConverter.ToInt32(block, offset + 8);
+        if (rows >= 0 && rows <= block.Length) return rows;
+
+        // 兼容网络字节序
+        var bigEndian = (block[offset + 8] << 24) | (block[offset + 9] << 16) | (block[offset + 10] << 8) | block[offset + 11];
+        return bigEndian >= 0 && bigEndian <= block.Length ? bigEndian : 0;
     }
 
     /// <summary>读取指定单元格</summary>
@@ -116,13 +166,13 @@ public sealed class WsBlockReader
 
         var column = _columns[col];
         var type = column.DataType;
-        if (type == TdDataType.Unknown) type = TdDataTypeHelper.FromCode(_block[HeaderSize + col * ColInfoSize]);
+        if (type == TdDataType.Unknown) type = TdDataTypeHelper.FromCode(ReadByte(HeaderSize + col * ColInfoSize));
 
         if (type.IsVariableLength()) return ReadVariable(row, col, type, column);
 
         if (IsNull(row, col)) return null;
 
-        var start = _offsets[col] + _bitmapLen + row * SizeOf(type);
+        var start = _start + _offsets[col] + _bitmapLen + row * SizeOf(type);
         return type switch
         {
             TdDataType.Bool => _block[start] != 0,
@@ -152,16 +202,16 @@ public sealed class WsBlockReader
         var start = _offsets[col] + _rows * 4 + offset;
         var isBlob = type is TdDataType.Blob or TdDataType.MediumBlob;
         var prefix = isBlob ? 4 : 2;
-        if (start < 0 || start + prefix > _block.Length)
-            throw new TDengineException($"变长列偏移越界：col={col} row={row} type={type} start={start} offset={offset} rows={_rows} cols={_cols} blockLength={_block.Length}");
+        if (start < 0 || start + prefix > _length)
+            throw new TDengineException($"变长列偏移越界：col={col} row={row} type={type} start={start} offset={offset} rows={_rows} cols={_cols} blockLength={_length}");
         var length = isBlob ? ReadInt32(start) : ReadUInt16(start);
         var dataStart = start + prefix;
         if (length <= 0) return type == TdDataType.NChar ? String.Empty : new Byte[0];
-        if (dataStart + length > _block.Length)
-            throw new TDengineException($"变长列长度越界：col={col} row={row} start={dataStart} length={length} blockLength={_block.Length}");
+        if (dataStart + length > _length)
+            throw new TDengineException($"变长列长度越界：col={col} row={row} start={dataStart} length={length} blockLength={_length}");
 
         var bytes = new Byte[length];
-        Buffer.BlockCopy(_block, dataStart, bytes, 0, length);
+        Buffer.BlockCopy(_block, _start + dataStart, bytes, 0, length);
 
         return type switch
         {
@@ -183,7 +233,7 @@ public sealed class WsBlockReader
 
     private Boolean IsNull(Int32 row, Int32 col)
     {
-        var value = _block[_offsets[col] + (row >> 3)];
+        var value = _block[_start + _offsets[col] + (row >> 3)];
         var bit = 1 << (7 - (row & 7));
         return (value & bit) == bit;
     }
@@ -260,7 +310,7 @@ public sealed class WsBlockReader
         return (negative ? "-" : String.Empty) + integer + "." + fraction;
     }
 
-    private Int32 ReadInt32(Int32 offset) => BitConverter.ToInt32(_block, offset);
+    private Int32 ReadInt32(Int32 offset) => BitConverter.ToInt32(_block, _start + offset);
 
-    private UInt16 ReadUInt16(Int32 offset) => BitConverter.ToUInt16(_block, offset);
+    private UInt16 ReadUInt16(Int32 offset) => BitConverter.ToUInt16(_block, _start + offset);
 }

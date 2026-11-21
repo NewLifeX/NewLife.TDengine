@@ -74,6 +74,45 @@ public class WsBlockReaderTests
         Assert.Equal("x", rows[1][1]);
     }
 
+    [Fact]
+    [System.ComponentModel.DisplayName("带前缀的消息缓冲按偏移解析，避免整块复制")]
+    public void ReadWithOffset()
+    {
+        var block = BuildIntBlock(2, 10, 20, 0x00);
+
+        // fetch_block 二进制响应：16 字节前缀 + raw block
+        var message = new Byte[16 + block.Length];
+        TdBinary.WriteUInt64LE(message, 0, 1000);
+        TdBinary.WriteUInt64LE(message, 8, 1);
+        Buffer.BlockCopy(block, 0, message, 16, block.Length);
+
+        Assert.Equal(2, WsBlockReader.PeekRows(message, 16));
+
+        var reader = new WsBlockReader(message, 16, message.Length, new[] { TdColumn.Create("v", TdDataType.Int, 4) }, 0);
+        var rows = reader.ReadAll();
+
+        Assert.Equal(2, rows.Length);
+        Assert.Equal(10, rows[0][0]);
+        Assert.Equal(20, rows[1][0]);
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("目标数组按偏移批量写入")]
+    public void ReadAllIntoDestination()
+    {
+        var first = new WsBlockReader(BuildIntBlock(2, 1, 2, 0x00), new[] { TdColumn.Create("v", TdDataType.Int, 4) }, 0);
+        var second = new WsBlockReader(BuildIntBlock(2, 3, 4, 0x00), new[] { TdColumn.Create("v", TdDataType.Int, 4) }, 0);
+
+        var rows = new Object?[4][];
+        Assert.Equal(2, first.ReadAll(rows, 0));
+        Assert.Equal(2, second.ReadAll(rows, 2));
+
+        Assert.Equal(1, rows[0][0]);
+        Assert.Equal(2, rows[1][0]);
+        Assert.Equal(3, rows[2][0]);
+        Assert.Equal(4, rows[3][0]);
+    }
+
     private static Byte[] BuildTwoFixedColumns()
     {
         const Int32 rows = 2;
