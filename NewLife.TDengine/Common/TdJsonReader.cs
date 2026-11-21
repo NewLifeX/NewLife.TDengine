@@ -328,7 +328,7 @@ internal ref struct TdJsonReader
                 return false;
             }
 
-            value = String.Equals(text, "true", StringComparison.OrdinalIgnoreCase) || text == "1";
+            value = text.EqualIgnoreCase("true") || text == "1";
             return true;
         }
         if (MatchLiteral("true"u8))

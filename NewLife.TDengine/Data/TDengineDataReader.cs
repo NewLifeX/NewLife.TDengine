@@ -97,8 +97,8 @@ internal sealed class TDengineDataReader : DbDataReader
     {
         for (var i = 0; i < _result.Columns.Length; i++)
         {
-            // 不用 EqualIgnoreCase 扩展：它的 params 数组每次调用都会分配
-            if (String.Equals(_result.Columns[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
+            // EqualIgnoreCase 单参数重载已改为直接比较，不再分配 params 数组
+            if (_result.Columns[i].Name.EqualIgnoreCase(name)) return i;
         }
         throw new IndexOutOfRangeException($"找不到列：{name}");
     }

@@ -242,7 +242,7 @@ internal static class RestResponseReader
         {
             if (!reader.ReadString(out var text) || text == null) return null;
 
-            return String.Equals(text, "true", StringComparison.OrdinalIgnoreCase) || text == "1";
+            return text.EqualIgnoreCase("true") || text == "1";
         }
         if (reader.MatchLiteral("true"u8)) return true;
         if (reader.MatchLiteral("false"u8)) return false;
