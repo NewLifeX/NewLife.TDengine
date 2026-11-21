@@ -265,6 +265,7 @@ public sealed class WsSession : ITdSession
         // 按需解码：把块交给行数据源，读取器逐行取值时才解码，避免预先构造整份行数组
         return TdResult.FromSource(query.Columns, new WsRowSource(blocks, query.Columns, query.Precision, _timeZone));
     }
+
     private async Task<WsQueryResult> QueryAsync(String sql, CancellationToken cancellationToken)
     {
         var reqId = NextReqId();

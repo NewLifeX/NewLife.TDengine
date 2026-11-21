@@ -50,6 +50,39 @@ public class LocalBenchmarks
     [Benchmark(Description = "WS 解析 1000 行二进制块")]
     public Object?[][] ParseBlock() => new WsBlockReader(_block, _columns, 0).ReadAll();
 
+    [Benchmark(Description = "WS 按需读取 1000 行整数列")]
+    public Int32 ReadBlockLazy()
+    {
+        var reader = new WsBlockReader(_block, _columns, 0);
+        var sum = 0;
+        for (var row = 0; row < reader.Rows; row++) sum += (Int32)reader.Read(row, 1)!;
+
+        return sum;
+    }
+
+    [Benchmark(Description = "WS 按需无装箱读取 1000 行整数列")]
+    public Int32 ReadBlockTyped()
+    {
+        var reader = new WsBlockReader(_block, _columns, 0);
+        var sum = 0;
+        for (var row = 0; row < reader.Rows; row++)
+        {
+            if (reader.TryReadInt32(row, 1, out var value)) sum += value;
+        }
+
+        return sum;
+    }
+
+    [Benchmark(Description = "WS 物化后读取 1000 行整数列")]
+    public Int32 ReadBlockMaterialized()
+    {
+        var rows = new WsBlockReader(_block, _columns, 0).ReadAll();
+        var sum = 0;
+        for (var row = 0; row < rows.Length; row++) sum += (Int32)rows[row][1]!;
+
+        return sum;
+    }
+
     private static String BuildRestJson(Int32 rows)
     {
         var builder = new StringBuilder(rows * 64);

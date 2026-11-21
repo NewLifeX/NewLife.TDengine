@@ -169,7 +169,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadInt32(Int32 row, Int32 col, out Int32 value)
+    public Boolean TryReadInt32(Int32 row, Int32 col, out Int32 value)
     {
         value = 0;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
@@ -196,7 +196,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadInt64(Int32 row, Int32 col, out Int64 value)
+    public Boolean TryReadInt64(Int32 row, Int32 col, out Int64 value)
     {
         value = 0;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
@@ -225,7 +225,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadBoolean(Int32 row, Int32 col, out Boolean value)
+    public Boolean TryReadBoolean(Int32 row, Int32 col, out Boolean value)
     {
         value = false;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
@@ -240,7 +240,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadDouble(Int32 row, Int32 col, out Double value)
+    public Boolean TryReadDouble(Int32 row, Int32 col, out Double value)
     {
         value = 0;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
@@ -258,7 +258,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadDateTime(Int32 row, Int32 col, out DateTime value)
+    public Boolean TryReadDateTime(Int32 row, Int32 col, out DateTime value)
     {
         value = default;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
@@ -273,7 +273,7 @@ public sealed class WsBlockReader
     /// <param name="col">列号</param>
     /// <param name="value">值</param>
     /// <returns></returns>
-    internal Boolean TryReadString(Int32 row, Int32 col, out String value)
+    public Boolean TryReadString(Int32 row, Int32 col, out String value)
     {
         value = String.Empty;
         if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
