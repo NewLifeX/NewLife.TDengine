@@ -355,24 +355,79 @@ public sealed class WsSession : ITdSession
             }
 
             var reqId = NextReqId();
-            var builder = new StringBuilder(64 + data.Length + 32);
-            builder.Append("{\"action\":\"insert\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture))
-                   .Append(",\"protocol\":").Append(((Int32)protocol).ToString(CultureInfo.InvariantCulture))
-                   .Append(",\"precision\":");
-            TdJson.AppendString(builder, GetPrecisionText(precision));
-            builder.Append(",\"ttl\":").Append(ttl.ToString(CultureInfo.InvariantCulture))
-                   .Append(",\"data\":");
-            TdJson.AppendString(builder, data);
-            builder.Append("}}");
 
-            var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(builder.ToString()), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
-            if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "Schemaless 写入失败");
+            // 报文直接编码进池化缓冲，省掉 StringBuilder→字符串→字节数组两次大拷贝
+            var buffer = ArrayPool<Byte>.Shared.Rent(256 + data.Length * 6);
+            try
+            {
+                var pos = 0;
+                pos += WriteAscii(buffer, pos, "{\"action\":\"insert\",\"args\":{\"req_id\":");
+                pos += WriteAscii(buffer, pos, reqId.ToString(CultureInfo.InvariantCulture));
+                pos += WriteAscii(buffer, pos, ",\"protocol\":");
+                pos += WriteAscii(buffer, pos, ((Int32)protocol).ToString(CultureInfo.InvariantCulture));
+                pos += WriteAscii(buffer, pos, ",\"precision\":\"");
+                pos += WriteAscii(buffer, pos, GetPrecisionText(precision));
+                pos += WriteAscii(buffer, pos, "\",\"ttl\":");
+                pos += WriteAscii(buffer, pos, ttl.ToString(CultureInfo.InvariantCulture));
+                pos += WriteAscii(buffer, pos, ",\"data\":\"");
+                pos = WriteJsonEscaped(buffer, pos, data);
+                pos += WriteAscii(buffer, pos, "\"}}");
+
+                var response = await SendAndWaitAsync(buffer, 0, pos, WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+                if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "Schemaless 写入失败");
+            }
+            finally
+            {
+                ArrayPool<Byte>.Shared.Return(buffer);
+            }
         }
         finally
         {
             _executeLock.Release();
         }
     }
+
+    /// <summary>把 ASCII 文本写入字节缓冲，返回写入长度</summary>
+    private static Int32 WriteAscii(Byte[] buffer, Int32 offset, String text) => Encoding.UTF8.GetBytes(text, 0, text.Length, buffer, offset);
+
+    /// <summary>按 JSON 字符串规则写入并转义，返回结束位置</summary>
+    /// <remarks>只转义引号、反斜杠与控制字符，其余字符按 UTF-8 原样写入（合法 JSON，且无需二次转码）</remarks>
+    private static Int32 WriteJsonEscaped(Byte[] buffer, Int32 offset, String value)
+    {
+        var pos = offset;
+        var start = 0;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (ch >= ' ' && ch != '"' && ch != '\\') continue;
+
+            if (i > start) pos += Encoding.UTF8.GetBytes(value, start, i - start, buffer, pos);
+
+            switch (ch)
+            {
+                case '"': buffer[pos++] = (Byte)'\\'; buffer[pos++] = (Byte)'"'; break;
+                case '\\': buffer[pos++] = (Byte)'\\'; buffer[pos++] = (Byte)'\\'; break;
+                case '\n': buffer[pos++] = (Byte)'\\'; buffer[pos++] = (Byte)'n'; break;
+                case '\r': buffer[pos++] = (Byte)'\\'; buffer[pos++] = (Byte)'r'; break;
+                case '\t': buffer[pos++] = (Byte)'\\'; buffer[pos++] = (Byte)'t'; break;
+                default:
+                    buffer[pos++] = (Byte)'\\';
+                    buffer[pos++] = (Byte)'u';
+                    buffer[pos++] = (Byte)'0';
+                    buffer[pos++] = (Byte)'0';
+                    buffer[pos++] = HexChar((ch >> 4) & 0xF);
+                    buffer[pos++] = HexChar(ch & 0xF);
+                    break;
+            }
+            start = i + 1;
+        }
+
+        if (start < value.Length) pos += Encoding.UTF8.GetBytes(value, start, value.Length - start, buffer, pos);
+
+        return pos;
+    }
+
+    private static Byte HexChar(Int32 value) => (Byte)(value < 10 ? '0' + value : 'a' + value - 10);
 
     private static String GetPrecisionText(TdSchemalessPrecision precision) => precision switch
     {
