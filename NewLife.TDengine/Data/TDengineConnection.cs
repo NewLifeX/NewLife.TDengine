@@ -1,4 +1,4 @@
-#pragma warning disable CS8765
+﻿#pragma warning disable CS8765
 using System.Data;
 using System.Data.Common;
 
@@ -17,6 +17,7 @@ public partial class TDengineConnection : DbConnection
     private ConnectionState _state;
     private String _serverVersion = String.Empty;
     private Boolean _disposed;
+    private Int32 _endpointIndex;
 
     /// <summary>连接字符串</summary>
     public override String ConnectionString
@@ -76,36 +77,67 @@ public partial class TDengineConnection : DbConnection
     /// <summary>异步打开连接</summary>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns></returns>
+    /// <remarks>配置多个服务端地址时按顺序尝试，第一个成功即作为当前地址</remarks>
     public override async Task OpenAsync(CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
         if (_state == ConnectionState.Open) return;
 
         _state = ConnectionState.Connecting;
-        try
+        var endpoints = _builder.EndPoints;
+        Exception? lastError = null;
+        for (var attempt = 0; attempt < endpoints.Length; attempt++)
         {
-            var session = TdSessionFactory.Create(_builder);
-            await session.OpenAsync(cancellationToken).ConfigureAwait(false);
-            _session = session;
-
-            // /ws 的 conn 响应与 REST 的版本探测已经带回服务端版本，只有拿不到时才补一次查询
-            var version = session.ServerVersion;
-            if (version.IsNullOrEmpty())
+            var index = endpoints.Length > 1 && _builder.Failover ? (_endpointIndex + attempt) % endpoints.Length : attempt;
+            try
             {
-                var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);
-                if (result.RowCount > 0 && result.Rows[0].Length > 0) version = ToText(result.Rows[0][0]);
+                await OpenAtAsync(endpoints[index], cancellationToken).ConfigureAwait(false);
+                _endpointIndex = index;
+                _state = ConnectionState.Open;
+                return;
             }
-            _serverVersion = version;
+            catch (Exception ex)
+            {
+                lastError = ex;
+                _session.TryDispose();
+                _session = null;
 
-            _state = ConnectionState.Open;
+                // 只有单地址或不允许故障转移时，不继续尝试其它地址
+                if (endpoints.Length == 1 || !_builder.Failover) break;
+            }
         }
-        catch
+
+        _state = ConnectionState.Closed;
+        if (lastError != null) throw lastError;
+        throw new TDengineException("没有可用的 TDengine 服务端地址");
+    }
+
+    private async Task OpenAtAsync(TdEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        var session = TdSessionFactory.Create(CloneFor(endpoint));
+        await session.OpenAsync(cancellationToken).ConfigureAwait(false);
+        _session = session;
+
+        // /ws 的 conn 响应与 REST 的版本探测已经带回服务端版本，只有拿不到时才补一次查询
+        var version = session.ServerVersion;
+        if (version.IsNullOrEmpty())
         {
-            _session.TryDispose();
-            _session = null;
-            _state = ConnectionState.Closed;
-            throw;
+            var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);
+            if (result.RowCount > 0 && result.Rows[0].Length > 0) version = ToText(result.Rows[0][0]);
         }
+        _serverVersion = version;
+    }
+
+    /// <summary>按指定地址克隆连接字符串，供切换地址时创建会话</summary>
+    private TDengineConnectionStringBuilder CloneFor(TdEndpoint endpoint)
+    {
+        var builder = new TDengineConnectionStringBuilder(_builder.ConnectionString)
+        {
+            Server = endpoint.Server,
+            Port = endpoint.Port,
+        };
+
+        return builder;
     }
 
     /// <summary>关闭连接</summary>
@@ -141,11 +173,66 @@ public partial class TDengineConnection : DbConnection
     /// <param name="sql">SQL 语句</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns></returns>
-    internal Task<TdResult> ExecuteAsync(String sql, CancellationToken cancellationToken)
+    /// <remarks>
+    /// 连接级故障（网络中断、连接关闭、读写超时）时，按 <see cref="TDengineConnectionStringBuilder.AutoReconnect"/> 与
+    /// <see cref="TDengineConnectionStringBuilder.Failover"/> 重建连接并重试当前命令，最多重试
+    /// <see cref="TDengineConnectionStringBuilder.ReconnectRetries"/> 次。TDengine 写入按时间戳覆盖，重试不会产生重复行。
+    /// </remarks>
+    internal async Task<TdResult> ExecuteAsync(String sql, CancellationToken cancellationToken)
     {
         var session = _session ?? throw new InvalidOperationException("数据库连接未打开");
 
-        return session.ExecuteAsync(sql, cancellationToken);
+        try
+        {
+            return await session.ExecuteAsync(sql, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsTransient(ex) && _builder.AutoReconnect && !cancellationToken.IsCancellationRequested)
+        {
+            var retries = Math.Max(0, _builder.ReconnectRetries);
+            if (retries == 0) throw;
+
+            var endpoints = _builder.EndPoints;
+            var interval = _builder.ReconnectInterval;
+            Exception? lastError = null;
+            for (var attempt = 1; attempt <= retries; attempt++)
+            {
+                if (interval > 0) await Task.Delay(TimeSpan.FromSeconds(interval), cancellationToken).ConfigureAwait(false);
+
+                var index = endpoints.Length > 1 && _builder.Failover ? (_endpointIndex + attempt) % endpoints.Length : _endpointIndex;
+                try
+                {
+                    _session.TryDispose();
+                    _session = null;
+
+                    await OpenAtAsync(endpoints[index], cancellationToken).ConfigureAwait(false);
+                    _endpointIndex = index;
+
+                    return await _session!.ExecuteAsync(sql, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception retryError)
+                {
+                    lastError = retryError;
+                    _session.TryDispose();
+                    _session = null;
+                    if (!IsTransient(retryError)) break;
+                }
+            }
+
+            throw lastError ?? ex;
+        }
+    }
+
+    /// <summary>是否为连接级故障，可自动重连后重试</summary>
+    private static Boolean IsTransient(Exception ex)
+    {
+        if (ex is TDengineException { IsTransient: true }) return true;
+
+        for (var error = ex; error != null; error = error.InnerException)
+        {
+            if (error is System.Net.Http.HttpRequestException or System.Net.WebSockets.WebSocketException or System.IO.IOException or System.Net.Sockets.SocketException or ObjectDisposedException) return true;
+        }
+
+        return false;
     }
 
     /// <summary>销毁</summary>

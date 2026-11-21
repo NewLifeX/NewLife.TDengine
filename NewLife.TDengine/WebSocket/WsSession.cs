@@ -83,6 +83,10 @@ public sealed class WsSession : ITdSession
     {
         var client = new ClientWebSocket();
         client.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+#if NET6_0_OR_GREATER
+        // 传输压缩：permessage-deflate，需要服务端 taosAdapter 开启压缩
+        if (_builder.UseCompression) client.Options.DangerousDeflateOptions = new System.Net.WebSockets.WebSocketDeflateOptions();
+#endif
         return client;
     }
 
@@ -184,7 +188,7 @@ public sealed class WsSession : ITdSession
     {
         ThrowIfDisposed();
         if (sql.IsNullOrWhiteSpace()) throw new ArgumentException("SQL 语句不能为空", nameof(sql));
-        if (!_opened) await OpenAsync(cancellationToken).ConfigureAwait(false);
+        if (!_opened || _client.State != WebSocketState.Open) await OpenAsync(cancellationToken).ConfigureAwait(false);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_builder.CommandTimeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.CommandTimeout));
@@ -202,7 +206,11 @@ public sealed class WsSession : ITdSession
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TDengineException($"WebSocket 命令超时（{_builder.CommandTimeout} 秒）");
+            // 连接已断时按连接级故障上报，让上层自动重连；否则就是真的执行超时
+            var broken = _client.State != WebSocketState.Open;
+            if (broken) _opened = false;
+
+            throw new TDengineException($"WebSocket 命令超时（{_builder.CommandTimeout} 秒）", broken);
         }
         finally
         {
@@ -437,9 +445,25 @@ public sealed class WsSession : ITdSession
 
     private async Task SendAsync(Byte[] data, WebSocketMessageType messageType, CancellationToken cancellationToken)
     {
-        if (_client.State != WebSocketState.Open) throw new TDengineException("WebSocket 连接已关闭");
+        if (_client.State != WebSocketState.Open) throw new TDengineException("WebSocket 连接已关闭", true);
 
-        await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cancellationToken).ConfigureAwait(false);
+        var timeout = _builder.WriteTimeout;
+        if (timeout <= 0)
+        {
+            await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeout));
+        try
+        {
+            await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TDengineException($"WebSocket 发送超时（{timeout} 秒）", true);
+        }
     }
 
     private Task<WsResponse> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken) =>
@@ -451,10 +475,17 @@ public sealed class WsSession : ITdSession
         var tcs = CreateCompletionSource<WsResponse>();
         _pending[reqId] = tcs;
 
+        var timeout = _builder.ReadTimeout;
+        using var timeoutCts = timeout > 0 ? new CancellationTokenSource(TimeSpan.FromSeconds(timeout)) : null;
         using var registration = cancellationToken.Register(() =>
         {
             _pending.TryRemove(reqId, out _);
             tcs.TrySetCanceled();
+        });
+        using var timeoutRegistration = timeoutCts?.Token.Register(() =>
+        {
+            _pending.TryRemove(reqId, out _);
+            tcs.TrySetException(new TDengineException($"WebSocket 读取超时（{timeout} 秒）", true));
         });
 
         await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
@@ -549,7 +580,7 @@ public sealed class WsSession : ITdSession
                     }
 
                     result = await _client.ReceiveAsync(new ArraySegment<Byte>(buffer, length, buffer.Length - length), cancellationToken).ConfigureAwait(false);
-                    if (result.MessageType == WebSocketMessageType.Close) throw new TDengineException("WebSocket 收到关闭帧");
+                    if (result.MessageType == WebSocketMessageType.Close) throw new TDengineException("WebSocket 收到关闭帧", true);
 
                     length += result.Count;
                 } while (!result.EndOfMessage);

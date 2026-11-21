@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using System.Globalization;
 
 namespace NewLife.TDengine;
@@ -60,6 +60,57 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
         set => this["CommandTimeout"] = value;
     }
 
+    /// <summary>读超时。单位秒，0 表示沿用命令超时</summary>
+    /// <remarks>WebSocket 每次等待响应、REST 每次等待响应体都受它约束；为 0 时用 <see cref="CommandTimeout"/></remarks>
+    public Int32 ReadTimeout
+    {
+        get => GetInt32("ReadTimeout", 0);
+        set => this["ReadTimeout"] = value;
+    }
+
+    /// <summary>写超时。单位秒，0 表示沿用命令超时</summary>
+    public Int32 WriteTimeout
+    {
+        get => GetInt32("WriteTimeout", 0);
+        set => this["WriteTimeout"] = value;
+    }
+
+    /// <summary>是否自动重连。连接级故障后重建连接并重试当前命令，默认开启</summary>
+    public Boolean AutoReconnect
+    {
+        get => GetBoolean("AutoReconnect", true);
+        set => this["AutoReconnect"] = value;
+    }
+
+    /// <summary>重连 / 故障转移的重试次数，默认 1 次</summary>
+    public Int32 ReconnectRetries
+    {
+        get => GetInt32("ReconnectRetries", 1);
+        set => this["ReconnectRetries"] = value;
+    }
+
+    /// <summary>重试间隔。单位秒，默认 0</summary>
+    public Int32 ReconnectInterval
+    {
+        get => GetInt32("ReconnectInterval", 0);
+        set => this["ReconnectInterval"] = value;
+    }
+
+    /// <summary>是否故障转移。配置多个地址时，连接失败或断线后切换下一个地址，默认开启</summary>
+    public Boolean Failover
+    {
+        get => GetBoolean("Failover", true);
+        set => this["Failover"] = value;
+    }
+
+    /// <summary>是否启用传输压缩（WebSocket permessage-deflate），默认关闭</summary>
+    /// <remarks>需要服务端 taosAdapter 支持；仅 net6.0 及以上生效，低版本会忽略该设置</remarks>
+    public Boolean UseCompression
+    {
+        get => GetBoolean("UseCompression", false);
+        set => this["UseCompression"] = value;
+    }
+
     /// <summary>时区。IANA 名称，例如 <c>Asia/Shanghai</c></summary>
     public String Timezone
     {
@@ -99,6 +150,34 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
         set => this["WsProtocol"] = value;
     }
 
+    /// <summary>服务端地址列表。可用逗号或竖线分隔多个地址，实现故障转移</summary>
+    public String[] Servers => Server.Split([',', '|'], StringSplitOptions.RemoveEmptyEntries).Select(e => e.Trim()).Where(e => e.Length > 0).ToArray();
+
+    /// <summary>解析后的地址列表</summary>
+    public TdEndpoint[] EndPoints
+    {
+        get
+        {
+            var servers = Servers;
+            if (servers.Length == 0) return [EndPoint];
+
+            var list = new TdEndpoint[servers.Length];
+            for (var i = 0; i < servers.Length; i++)
+            {
+                var server = servers[i];
+                if (UseSsl)
+                {
+                    if (server.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) server = "https://" + server.Substring(7);
+                    else if (server.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)) server = "wss://" + server.Substring(5);
+                }
+
+                list[i] = TdEndpoint.Parse(server, Mode, Port);
+            }
+
+            return list;
+        }
+    }
+
     /// <summary>连接模式</summary>
     public TdConnectionMode Mode
     {
@@ -106,12 +185,12 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
         {
             var protocol = GetString("Protocol", String.Empty);
             if (!protocol.IsNullOrWhiteSpace()) return ParseProtocol(protocol);
-            return TdEndpoint.Parse(GetServerWithSsl()).Mode;
+            return TdEndpoint.Parse(GetFirstServer()).Mode;
         }
     }
 
-    /// <summary>解析后的服务端地址</summary>
-    public TdEndpoint EndPoint => TdEndpoint.Parse(GetServerWithSsl(), Mode, Port);
+    /// <summary>解析后的服务端地址。多地址时取第一个</summary>
+    public TdEndpoint EndPoint => TdEndpoint.Parse(GetFirstServer(), Mode, Port);
     #endregion
 
     #region 构造
@@ -161,6 +240,14 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
 
         Remove(source);
         if (!ContainsKey(target)) this[target] = value;
+    }
+
+    /// <summary>取第一个服务端地址，用于推断连接模式与单地址场景</summary>
+    private String GetFirstServer()
+    {
+        var server = GetServerWithSsl();
+        var index = server.IndexOfAny([',', '|']);
+        return index > 0 ? server.Substring(0, index).Trim() : server;
     }
 
     private String GetServerWithSsl()
