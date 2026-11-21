@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace NewLife.TDengine.WebSocket;
 
@@ -35,6 +35,12 @@ internal sealed class WsResponse
 
     /// <summary>服务端版本。仅 conn 响应携带</summary>
     public String? Version { get; set; }
+
+    /// <summary>预编译语句编号。仅 STMT2 响应携带</summary>
+    public UInt64 StmtId { get; set; }
+
+    /// <summary>预编译语句是否为写入语句。仅 STMT2 prepare 响应携带</summary>
+    public Boolean IsInsert { get; set; }
 
     /// <summary>列名</summary>
     public List<String?>? Names { get; set; }
@@ -110,6 +116,11 @@ internal sealed class WsResponse
             {
                 if (reader.ReadInt64(out var affected)) response.AffectedRows = affected;
             }
+            else if (reader.PropertyNameEquals("affected"u8))
+            {
+                // STMT2 exec 响应用 affected 字段
+                if (reader.ReadInt64(out var affected)) response.AffectedRows = affected;
+            }
             else if (reader.PropertyNameEquals("completed"u8))
             {
                 if (reader.ReadBoolean(out var completed)) response.Completed = completed;
@@ -125,6 +136,20 @@ internal sealed class WsResponse
             else if (reader.PropertyNameEquals("version"u8))
             {
                 if (reader.ReadString(out var version)) response.Version = version;
+            }
+            else if (reader.PropertyNameEquals("stmt_id"u8))
+            {
+                if (reader.ReadUInt64(out var stmtId)) response.StmtId = stmtId;
+            }
+            else if (reader.PropertyNameEquals("is_insert"u8))
+            {
+                if (reader.ReadBoolean(out var isInsert)) response.IsInsert = isInsert;
+            }
+            else if (reader.PropertyNameEquals("fields"u8))
+            {
+                // STMT2 prepare：fields 为对象数组，每个元素含 name/field_type/bytes/precision/scale
+                if (reader.TryReadValueRange(out var start, out var end, out _))
+                    ParseFields(json, offset + start, end - start, response);
             }
             else if (reader.PropertyNameEquals("fields_names"u8))
             {
@@ -155,5 +180,61 @@ internal sealed class WsResponse
         }
 
         return reader.IsClosed;
+    }
+
+    /// <summary>解析 STMT2 的 fields 对象数组</summary>
+    private static void ParseFields(Byte[] json, Int32 start, Int32 length, WsResponse response)
+    {
+        response.Names ??= new List<String?>();
+        response.Types ??= new List<Int32>();
+        response.Lengths ??= new List<Int32>();
+        response.Precisions ??= new List<Int32>();
+        response.Scales ??= new List<Int32>();
+
+        var reader = new TdJsonReader(json, start, length);
+        if (!reader.BeginArray()) return;
+
+        while (reader.TryReadNextArrayItem())
+        {
+            String? name = null;
+            var type = 0;
+            var bytes = 0;
+            var precision = 0;
+            var scale = 0;
+
+            if (reader.BeginObject())
+            {
+                while (reader.TryReadProperty())
+                {
+                    if (reader.PropertyNameEquals("name"u8))
+                    {
+                        if (reader.ReadString(out var text)) name = text;
+                    }
+                    else if (reader.PropertyNameEquals("field_type"u8))
+                    {
+                        if (reader.ReadInt32(out var number)) type = number;
+                    }
+                    else if (reader.PropertyNameEquals("bytes"u8))
+                    {
+                        if (reader.ReadInt32(out var number)) bytes = number;
+                    }
+                    else if (reader.PropertyNameEquals("precision"u8))
+                    {
+                        if (reader.ReadInt32(out var number)) precision = number;
+                    }
+                    else if (reader.PropertyNameEquals("scale"u8))
+                    {
+                        if (reader.ReadInt32(out var number)) scale = number;
+                    }
+                    else reader.SkipValue();
+                }
+            }
+
+            response.Names.Add(name);
+            response.Types.Add(type);
+            response.Lengths.Add(bytes);
+            response.Precisions.Add(precision);
+            response.Scales.Add(scale);
+        }
     }
 }

@@ -25,6 +25,9 @@ public sealed class WsSession : ITdSession
     /// <summary>/ws 取原始块动作</summary>
     private const UInt64 NativeFetchRawBlock = 7;
 
+    /// <summary>/ws STMT2 绑定动作</summary>
+    private const UInt64 NativeStmt2Bind = 9;
+
     private readonly TDengineConnectionStringBuilder _builder;
     private readonly TimeZoneInfo _timeZone;
     private readonly SemaphoreSlim _openLock = new(1, 1);
@@ -215,6 +218,96 @@ public sealed class WsSession : ITdSession
         finally
         {
             _executeLock.Release();
+        }
+    }
+
+    /// <summary>STMT2 初始化，返回语句编号</summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal async Task<UInt64> Stmt2InitAsync(CancellationToken cancellationToken)
+    {
+        var reqId = NextReqId();
+        var json = "{\"action\":\"stmt2_init\",\"args\":{\"req_id\":" + reqId.ToString(CultureInfo.InvariantCulture) +
+                   ",\"single_stb_insert\":true,\"single_table_bind_once\":true}}";
+        var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "STMT2 初始化失败");
+
+        return response.StmtId;
+    }
+
+    /// <summary>STMT2 预编译，返回列元数据</summary>
+    /// <param name="stmtId">语句编号</param>
+    /// <param name="sql">SQL</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal async Task<WsResponse> Stmt2PrepareAsync(UInt64 stmtId, String sql, CancellationToken cancellationToken)
+    {
+        var reqId = NextReqId();
+        var builder = new StringBuilder(128 + sql.Length);
+        builder.Append("{\"action\":\"stmt2_prepare\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture))
+               .Append(",\"stmt_id\":").Append(stmtId.ToString(CultureInfo.InvariantCulture))
+               .Append(",\"get_fields\":true,\"sql\":");
+        TdJson.AppendString(builder, sql);
+        builder.Append("}}");
+
+        var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(builder.ToString()), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "STMT2 预编译失败");
+
+        return response;
+    }
+
+    /// <summary>STMT2 绑定参数块</summary>
+    /// <param name="stmtId">语句编号</param>
+    /// <param name="block">参数块</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal async Task Stmt2BindAsync(UInt64 stmtId, Byte[] block, CancellationToken cancellationToken)
+    {
+        // 帧头：req_id(8) stmt_id(8) action=9(8) version(2) col_index=-1(4)
+        var reqId = NextReqId();
+        var frame = new Byte[30 + block.Length];
+        TdBinary.WriteUInt64LE(frame, 0, reqId);
+        TdBinary.WriteUInt64LE(frame, 8, stmtId);
+        TdBinary.WriteUInt64LE(frame, 16, NativeStmt2Bind);
+        TdBinary.WriteUInt16LE(frame, 24, 1);
+        TdBinary.WriteInt32LE(frame, 26, -1);
+        Buffer.BlockCopy(block, 0, frame, 30, block.Length);
+
+        var response = await SendAndWaitAsync(frame, WebSocketMessageType.Binary, reqId, cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "STMT2 绑定失败");
+    }
+
+    /// <summary>STMT2 执行，返回影响行数</summary>
+    /// <param name="stmtId">语句编号</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal async Task<Int64> Stmt2ExecAsync(UInt64 stmtId, CancellationToken cancellationToken)
+    {
+        var reqId = NextReqId();
+        var json = "{\"action\":\"stmt2_exec\",\"args\":{\"req_id\":" + reqId.ToString(CultureInfo.InvariantCulture) +
+                   ",\"stmt_id\":" + stmtId.ToString(CultureInfo.InvariantCulture) + "}}";
+        var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+        if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "STMT2 执行失败");
+
+        return response.AffectedRows;
+    }
+
+    /// <summary>STMT2 关闭语句</summary>
+    /// <param name="stmtId">语句编号</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    internal async Task Stmt2CloseAsync(UInt64 stmtId, CancellationToken cancellationToken)
+    {
+        var reqId = NextReqId();
+        var json = "{\"action\":\"stmt2_close\",\"args\":{\"req_id\":" + reqId.ToString(CultureInfo.InvariantCulture) +
+                   ",\"stmt_id\":" + stmtId.ToString(CultureInfo.InvariantCulture) + "}}";
+        try
+        {
+            await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 关闭失败不影响上层
         }
     }
 
