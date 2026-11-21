@@ -1,6 +1,7 @@
-﻿#pragma warning disable CS8765
+#pragma warning disable CS8765
 using System.Data;
 using System.Data.Common;
+using NewLife.TDengine.WebSocket;
 
 namespace NewLife.TDengine.Data;
 
@@ -18,6 +19,7 @@ public partial class TDengineConnection : DbConnection
     private String _serverVersion = String.Empty;
     private Boolean _disposed;
     private Int32 _endpointIndex;
+    private String? _poolKey;
 
     /// <summary>连接字符串</summary>
     public override String ConnectionString
@@ -114,9 +116,24 @@ public partial class TDengineConnection : DbConnection
 
     private async Task OpenAtAsync(TdEndpoint endpoint, CancellationToken cancellationToken)
     {
-        var session = TdSessionFactory.Create(CloneFor(endpoint));
+        var builder = CloneFor(endpoint);
+        var poolKey = builder.Pooling ? builder.ConnectionString : null;
+
+        // 先取池里的空闲会话，省掉 TCP 建连、WebSocket 升级与 conn 握手
+        var pooled = poolKey == null ? null : WsSessionPool.Rent(poolKey);
+        if (pooled != null)
+        {
+            _session = pooled;
+            _poolKey = poolKey;
+            _serverVersion = pooled.ServerVersion;
+
+            return;
+        }
+
+        var session = TdSessionFactory.Create(builder);
         await session.OpenAsync(cancellationToken).ConfigureAwait(false);
         _session = session;
+        _poolKey = poolKey;
 
         // /ws 的 conn 响应与 REST 的版本探测已经带回服务端版本，只有拿不到时才补一次查询
         var version = session.ServerVersion;
@@ -143,8 +160,13 @@ public partial class TDengineConnection : DbConnection
     /// <summary>关闭连接</summary>
     public override void Close()
     {
-        _session.TryDispose();
+        if (_session is WsSession ws)
+            WsSessionPool.Return(_poolKey ?? String.Empty, ws);
+        else
+            _session.TryDispose();
+
         _session = null;
+        _poolKey = null;
         _state = ConnectionState.Closed;
     }
 

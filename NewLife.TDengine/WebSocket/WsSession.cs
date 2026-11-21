@@ -49,6 +49,10 @@ public sealed class WsSession : ITdSession
     /// <summary>连接模式</summary>
     public TdConnectionMode Mode => TdConnectionMode.WebSocket;
 
+    /// <summary>是否可放回连接池复用</summary>
+    /// <remarks>连接已断或释放后不可复用；改过会话状态（切换数据库、执行 USE）的会话由连接层直接释放</remarks>
+    public Boolean CanPool => _opened && !_disposed && !_dirty && _client.State == WebSocketState.Open;
+
     /// <summary>服务端地址</summary>
     public String Server { get; }
 
@@ -62,6 +66,7 @@ public sealed class WsSession : ITdSession
 
             _database = value ?? String.Empty;
             _databaseChanged = true;
+            _dirty = true;
         }
     }
 
@@ -69,6 +74,7 @@ public sealed class WsSession : ITdSession
     public String ServerVersion { get; private set; } = String.Empty;
 
     private Boolean _databaseChanged;
+    private Boolean _dirty;
 
     /// <summary>实例化</summary>
     /// <param name="builder">连接字符串构造器</param>
@@ -193,6 +199,9 @@ public sealed class WsSession : ITdSession
         ThrowIfDisposed();
         if (sql.IsNullOrWhiteSpace()) throw new ArgumentException("SQL 语句不能为空", nameof(sql));
         if (!_opened || _client.State != WebSocketState.Open) await OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        // 用户自己切库后，会话状态与连接字符串不再一致，不再放回池
+        if (IsUseStatement(sql)) _dirty = true;
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_builder.CommandTimeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.CommandTimeout));
@@ -846,6 +855,17 @@ public sealed class WsSession : ITdSession
         {
             return TimeZoneInfo.Local;
         }
+    }
+
+    /// <summary>是否为切换数据库语句</summary>
+    /// <param name="sql">SQL 语句</param>
+    /// <returns></returns>
+    private static Boolean IsUseStatement(String sql)
+    {
+        var text = sql.TrimStart();
+        if (text.Length < 4 || text[3] != ' ') return text.StartsWith("USE`t", StringComparison.OrdinalIgnoreCase);
+
+        return text.StartsWith("USE ", StringComparison.OrdinalIgnoreCase);
     }
 
     private static String EscapeIdentifier(String name) => name.Replace("`", "``");

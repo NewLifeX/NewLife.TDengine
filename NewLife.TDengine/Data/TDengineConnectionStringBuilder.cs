@@ -1,4 +1,4 @@
-﻿using System.Data.Common;
+using System.Data.Common;
 using System.Globalization;
 
 namespace NewLife.TDengine;
@@ -94,6 +94,17 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
     {
         get => GetInt32("ReconnectInterval", 0);
         set => this["ReconnectInterval"] = value;
+    }
+
+    /// <summary>是否复用连接。关闭后每次打开都重新握手，默认开启</summary>
+    /// <remarks>
+    /// ADO.NET 的常规用法是每条命令开关一次连接，WebSocket 握手（TCP + 升级 + conn）约 2.6 毫秒，
+    /// 比一条点查本身还贵。开启后关闭连接只是归还会话，下次打开直接复用。
+    /// </remarks>
+    public Boolean Pooling
+    {
+        get => GetBoolean("Pooling", true);
+        set => this["Pooling"] = value;
     }
 
     /// <summary>是否故障转移。配置多个地址时，连接失败或断线后切换下一个地址，默认开启</summary>
