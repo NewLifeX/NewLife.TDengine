@@ -721,7 +721,8 @@ public sealed class WsSession : ITdSession
             tcs.TrySetException(new TDengineException($"WebSocket 读取超时（{timeout} 秒）", true));
         }) : default;
 
-        await SendAsync(data, offset, count, messageType, cancellationToken).ConfigureAwait(false);
+        // 发送与等待并行：不再为 socket 写单独 yield 一次，发送失败时同步唤醒等待
+        ObserveSend(SendAsync(data, offset, count, messageType, cancellationToken), tcs);
 
         try
         {
@@ -732,6 +733,22 @@ public sealed class WsSession : ITdSession
             _pending.TryRemove(reqId, out _);
             throw;
         }
+    }
+
+    /// <summary>监听发送任务，失败时把异常转给等待方</summary>
+    /// <remarks>
+    /// 发送与响应等待可以并行：响应不可能早于发送完成，故省掉一次 await 就是省掉一次线程池调度。
+    /// 续延用 <see cref="TaskContinuationOptions.ExecuteSynchronously"/> 就地执行，同样不多一次调度。
+    /// </remarks>
+    private static void ObserveSend<T>(Task sendTask, TaskCompletionSource<T> tcs)
+    {
+        if (sendTask.Status == TaskStatus.RanToCompletion) return;
+
+        _ = sendTask.ContinueWith(static (task, state) =>
+        {
+            var source = (TaskCompletionSource<T>)state!;
+            source.TrySetException(task.Exception!.InnerException ?? task.Exception);
+        }, tcs, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
     /// <summary>拼装 /ws 二进制查询帧：req_id(8) message_id(8) action(8) version(2) sql_len(4) sql</summary>
@@ -784,7 +801,7 @@ public sealed class WsSession : ITdSession
             tcs.TrySetCanceled();
         }) : default;
 
-        await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
+        ObserveSend(SendAsync(data, messageType, cancellationToken), tcs);
 
         try
         {
