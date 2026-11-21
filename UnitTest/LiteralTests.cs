@@ -54,6 +54,44 @@ public class LiteralTests
     }
 
     [Fact]
+    public void QuestionMarkNamedParameters()
+    {
+        // XCode 的 TDengine 方言以 ? 作为参数前缀
+        using var command = new TDengineCommand();
+        command.CommandText = "SELECT * FROM t WHERE ts > ?ts AND speed = ?speed";
+        command.Parameters.Add(new TDengineParameter { ParameterName = "?ts", Value = new DateTime(2026, 11, 20, 8, 0, 0) });
+        command.Parameters.Add(new TDengineParameter { ParameterName = "?speed", Value = 30 });
+
+        var sql = command.PrepareSql();
+        Assert.Equal("SELECT * FROM t WHERE ts > '2026-11-20 08:00:00.000' AND speed = 30", sql);
+    }
+
+    [Fact]
+    public void PositionalParameters()
+    {
+        using var command = new TDengineCommand();
+        command.CommandText = "INSERT INTO t VALUES (?, ?, ?)";
+        command.Parameters.Add(new TDengineParameter { Value = new DateTime(2026, 11, 20, 9, 0, 0) });
+        command.Parameters.Add(new TDengineParameter { Value = 12.5f });
+        command.Parameters.Add(new TDengineParameter { Value = "中文" });
+
+        var sql = command.PrepareSql();
+        Assert.Equal("INSERT INTO t VALUES ('2026-11-20 09:00:00.000', 12.5, '中文')", sql);
+    }
+
+    [Fact]
+    public void ParametersInsideLiteralsAreIgnored()
+    {
+        using var command = new TDengineCommand();
+        command.CommandText = "SELECT * FROM t WHERE note = 'a?b @name' AND id = ?";
+        command.Parameters.Add(new TDengineParameter { ParameterName = "@name", Value = "abc" });
+        command.Parameters.Add(new TDengineParameter { Value = 7 });
+
+        var sql = command.PrepareSql();
+        Assert.Equal("SELECT * FROM t WHERE note = 'a?b @name' AND id = 7", sql);
+    }
+
+    [Fact]
     public void NonTextCommandRejected()
     {
         using var connection = new TDengineConnection(new FakeSession());

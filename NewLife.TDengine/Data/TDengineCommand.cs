@@ -3,7 +3,6 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace NewLife.TDengine.Data;
 
@@ -139,21 +138,107 @@ public class TDengineCommand : DbCommand
     public override void Cancel() => _cts?.Cancel();
 
     /// <summary>参数替换后的 SQL</summary>
+    /// <remarks>
+    /// 支持 <c>@name</c>、<c>:name</c>、<c>?name</c> 三种命名占位符，以及无名参数的裸 <c>?</c> 占位符（按参数顺序）。
+    /// 字符串字面量内不替换，兼容 XCode 等上层框架使用 <c>?</c> 作为参数前缀。
+    /// </remarks>
     /// <returns></returns>
     internal String PrepareSql()
     {
         var sql = CommandText;
+        if (sql.IsNullOrEmpty() || _parameters.Count == 0) return sql;
+
+        var named = new Dictionary<String, String>(StringComparer.OrdinalIgnoreCase);
+        var positional = new List<String>();
         foreach (TDengineParameter parameter in _parameters)
         {
-            if (parameter.ParameterName.IsNullOrWhiteSpace()) continue;
-
-            var name = parameter.ParameterName.TrimStart('@', ':', '?');
-            if (name.IsNullOrEmpty()) continue;
-
             var literal = ToLiteral(parameter.Value);
-            sql = Regex.Replace(sql, "@" + Regex.Escape(name) + @"\b", _ => literal, RegexOptions.IgnoreCase);
+
+            var name = (parameter.ParameterName ?? String.Empty).Trim();
+            if (name.Length > 0 && (name[0] == '@' || name[0] == ':' || name[0] == '?')) name = name.Substring(1);
+
+            if (name.IsNullOrEmpty())
+                positional.Add(literal);
+            else
+                named[name] = literal;
         }
-        return sql;
+
+        var builder = new StringBuilder(sql.Length + 16);
+        var index = 0;
+        var position = 0;
+        while (index < sql.Length)
+        {
+            var ch = sql[index];
+
+            // 字符串字面量原样保留，避免替换其中的 ?/@name
+            if (ch == '\'')
+            {
+                var end = FindLiteralEnd(sql, index);
+                builder.Append(sql, index, end - index);
+                index = end;
+                continue;
+            }
+
+            if ((ch == '@' || ch == ':' || ch == '?') && TryReadName(sql, index + 1, out var nameEnd))
+            {
+                var name = sql.Substring(index + 1, nameEnd - index - 1);
+                if (named.TryGetValue(name, out var literal))
+                {
+                    builder.Append(literal);
+                    index = nameEnd;
+                    continue;
+                }
+            }
+
+            if (ch == '?' && position < positional.Count)
+            {
+                builder.Append(positional[position++]);
+                index++;
+                continue;
+            }
+
+            builder.Append(ch);
+            index++;
+        }
+
+        return builder.ToString();
+    }
+
+    private static Boolean IsNameChar(Char ch) => ch == '_' || ch == '$' || Char.IsLetterOrDigit(ch);
+
+    private static Boolean TryReadName(String sql, Int32 start, out Int32 end)
+    {
+        var index = start;
+        while (index < sql.Length && IsNameChar(sql[index])) index++;
+
+        end = index;
+        return index > start;
+    }
+
+    private static Int32 FindLiteralEnd(String sql, Int32 start)
+    {
+        // 单引号字符串，支持反斜杠转义与 '' 双写
+        var index = start + 1;
+        while (index < sql.Length)
+        {
+            var ch = sql[index];
+            if (ch == '\\')
+            {
+                index += 2;
+                continue;
+            }
+            if (ch == '\'')
+            {
+                if (index + 1 < sql.Length && sql[index + 1] == '\'')
+                {
+                    index += 2;
+                    continue;
+                }
+                return index + 1;
+            }
+            index++;
+        }
+        return sql.Length;
     }
 
     /// <summary>把参数值转换为 SQL 字面量</summary>
