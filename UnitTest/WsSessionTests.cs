@@ -60,11 +60,7 @@ public class WsSessionTests
                 Assert.Contains("\"action\":\"fetch\"", fetchText2);
                 await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(fetchText2)},\"id\":1,\"completed\":true}}");
 
-                var free = await ReceiveAsync(socket);
-                var freeText = Encoding.UTF8.GetString(free.Data);
-                Assert.Contains("free_result", freeText);
-                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"free_result\",\"req_id\":{GetReqId(freeText)}}}");
-
+                // 结果已取完，服务端会自动释放，驱动不再发 free_result
                 socket.Abort();
             }
             catch (Exception ex)
@@ -153,9 +149,7 @@ public class WsSessionTests
                 var fetch2 = await ReceiveAsync(socket);
                 await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(Encoding.UTF8.GetString(fetch2.Data))},\"id\":1,\"completed\":true}}");
 
-                var free = await ReceiveAsync(socket);
-                Assert.Contains("free_result", Encoding.UTF8.GetString(free.Data));
-
+                // 结果已取完，不再有 free_result
                 socket.Abort();
             }
             catch (Exception ex)
@@ -322,6 +316,77 @@ public class WsSessionTests
         }
     }
 
+    [Fact]
+    [System.ComponentModel.DisplayName("结果未取完时仍需发送 free_result")]
+    public async Task AbortQuery_SendsFreeResult()
+    {
+        var port = GetFreePort();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        Exception? serverError = null;
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                var context = await listener.GetContextAsync();
+                var wsContext = await context.AcceptWebSocketAsync(null);
+                var socket = wsContext.WebSocket;
+
+                var conn = await ReceiveAsync(socket);
+                var connReqId = GetReqId(Encoding.UTF8.GetString(conn.Data));
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"conn\",\"req_id\":{connReqId},\"version\":\"3.3.6.13\"}}");
+
+                var query = await ReceiveAsync(socket);
+                var queryText = Encoding.UTF8.GetString(query.Data);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"query\",\"req_id\":{GetReqId(queryText)},\"id\":1,\"is_update\":false,\"affected_rows\":0,\"fields_count\":1,\"fields_names\":[\"v\"],\"fields_types\":[4],\"fields_lengths\":[4],\"precision\":0}}");
+
+                // 先给一块数据，再给一个空块表示没有更多行（服务端未置 completed）
+                var fetch1 = await ReceiveAsync(socket);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(Encoding.UTF8.GetString(fetch1.Data))},\"id\":1,\"completed\":false,\"rows\":1,\"lengths\":[1]}}");
+                var fetchBlock1 = await ReceiveAsync(socket);
+                Assert.Contains("fetch_block", Encoding.UTF8.GetString(fetchBlock1.Data));
+                await SendBinaryAsync(socket, BuildFetchBlockResponse(1, BuildIntBlock(7)));
+
+                var fetch2 = await ReceiveAsync(socket);
+                await SendTextAsync(socket, $"{{\"code\":0,\"message\":\"\",\"action\":\"fetch\",\"req_id\":{GetReqId(Encoding.UTF8.GetString(fetch2.Data))},\"id\":1,\"completed\":false,\"rows\":0}}");
+                var fetchBlock2 = await ReceiveAsync(socket);
+                Assert.Contains("fetch_block", Encoding.UTF8.GetString(fetchBlock2.Data));
+                await SendBinaryAsync(socket, BuildFetchBlockResponse(1, BuildEmptyBlock()));
+
+                // 未取完，驱动必须发 free_result
+                var free = await ReceiveAsync(socket);
+                Assert.Contains("free_result", Encoding.UTF8.GetString(free.Data));
+
+                socket.Abort();
+            }
+            catch (Exception ex)
+            {
+                serverError = ex;
+            }
+        });
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            var builder = new TDengineConnectionStringBuilder { Server = $"ws://127.0.0.1:{port}", WsProtocol = "rest", Timeout = 5 };
+            using var session = new WsSession(builder);
+            await session.OpenAsync(cts.Token);
+
+            var result = await session.ExecuteAsync("SELECT v FROM t", cts.Token);
+            Assert.Equal(1, result.RowCount);
+            Assert.Equal(7, result.Rows[0][0]);
+
+            await server.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(serverError);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
     private static Int64 GetReqId(String json)
     {        var match = Regex.Match(json, "\"req_id\"\\s*:\\s*(\\d+)");
         Assert.True(match.Success);
@@ -363,6 +428,38 @@ public class WsSessionTests
         TdBinary.WriteInt32LE(block, 37, 0);
         TdBinary.WriteUInt16LE(block, 41, (UInt16)bytes.Length);
         Buffer.BlockCopy(bytes, 0, block, 43, bytes.Length);
+        return block;
+    }
+
+    /// <summary>构造单列单行 INT 块</summary>
+    private static Byte[] BuildIntBlock(Int32 value)
+    {
+        var block = new Byte[37 + 1 + 4];
+        TdBinary.WriteInt32LE(block, 0, 1);
+        TdBinary.WriteInt32LE(block, 4, block.Length);
+        TdBinary.WriteInt32LE(block, 8, 1);
+        TdBinary.WriteInt32LE(block, 12, 1);
+        TdBinary.WriteInt32LE(block, 16, 0);
+        TdBinary.WriteUInt64LE(block, 20, 0);
+        block[28] = (Byte)TdDataType.Int;
+        TdBinary.WriteInt32LE(block, 33, 4);
+        block[37] = 0;
+        TdBinary.WriteInt32LE(block, 38, value);
+        return block;
+    }
+
+    /// <summary>构造单列零行块，用于模拟“没有更多数据”</summary>
+    private static Byte[] BuildEmptyBlock()
+    {
+        var block = new Byte[37];
+        TdBinary.WriteInt32LE(block, 0, 1);
+        TdBinary.WriteInt32LE(block, 4, block.Length);
+        TdBinary.WriteInt32LE(block, 8, 0);
+        TdBinary.WriteInt32LE(block, 12, 1);
+        TdBinary.WriteInt32LE(block, 16, 0);
+        TdBinary.WriteUInt64LE(block, 20, 0);
+        block[28] = (Byte)TdDataType.Int;
+        TdBinary.WriteInt32LE(block, 33, 0);
         return block;
     }
 
