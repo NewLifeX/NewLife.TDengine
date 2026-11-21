@@ -15,6 +15,7 @@ public class ServerBenchmarks
 {
     private TDengineConnection _rest = null!;
     private TDengineConnection _ws = null!;
+    private TDengineConnection _wsRest = null!;
     private String _database = String.Empty;
     private Int64 _id;
 
@@ -54,6 +55,10 @@ public class ServerBenchmarks
         _rest.Open();
         _ws = Create(server, "ws", _database);
         _ws.Open();
+
+        // 对照：/rest/ws JSON 协议
+        _wsRest = Create(server, "ws", _database, "rest");
+        _wsRest.Open();
     }
 
     [GlobalCleanup]
@@ -61,6 +66,7 @@ public class ServerBenchmarks
     {
         _rest.TryDispose();
         _ws.TryDispose();
+        _wsRest.TryDispose();
 
         if (_database.IsNullOrEmpty()) return;
 
@@ -83,11 +89,17 @@ public class ServerBenchmarks
     [Benchmark(Description = "WS SELECT 1")]
     public Object? Select1_WebSocket() => Scalar(_ws, "SELECT 1");
 
+    [Benchmark(Description = "WS(rest) SELECT 1")]
+    public Object? Select1_WebSocketRest() => Scalar(_wsRest, "SELECT 1");
+
     [Benchmark(Description = "REST 读取 10000 行")]
     public Int32 Query10k_Rest() => ReadAll(_rest, "SELECT ts, v FROM t_small");
 
     [Benchmark(Description = "WS 读取 10000 行")]
     public Int32 Query10k_WebSocket() => ReadAll(_ws, "SELECT ts, v FROM t_small");
+
+    [Benchmark(Description = "WS(rest) 读取 10000 行")]
+    public Int32 Query10k_WebSocketRest() => ReadAll(_wsRest, "SELECT ts, v FROM t_small");
 
     [Benchmark(Description = "REST 单行写入")]
     public Int32 Insert1_Rest() => Insert(_rest, 1);
@@ -145,7 +157,7 @@ public class ServerBenchmarks
         command.ExecuteNonQuery();
     }
 
-    private static TDengineConnection Create(String server, String scheme, String? database)
+    private static TDengineConnection Create(String server, String scheme, String? database, String? wsProtocol = null)
     {
         var uri = new Uri(server);
         var builder = new UriBuilder(uri) { Scheme = scheme, Path = String.Empty, Query = String.Empty, Fragment = String.Empty };
