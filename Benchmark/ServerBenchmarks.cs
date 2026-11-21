@@ -19,6 +19,7 @@ public class ServerBenchmarks
     private const Int32 Rows = 1_000_000;
     private const Int32 BatchSize = 5000;
 
+    private String _server = String.Empty;
     private TDengineConnection _rest = null!;
     private TDengineConnection _ws = null!;
     private String _database = String.Empty;
@@ -31,6 +32,7 @@ public class ServerBenchmarks
         var server = Environment.GetEnvironmentVariable("TDENGINE_SERVER");
         if (server.IsNullOrWhiteSpace()) throw new InvalidOperationException("请先设置 TDENGINE_SERVER，例如 http://127.0.0.1:6041");
 
+        _server = server;
         _database = "nl_bench_" + Guid.NewGuid().ToString("N")[..8];
         _point = new DateTime(2026, 1, 1).AddSeconds(Rows / 2);
 
@@ -116,6 +118,12 @@ public class ServerBenchmarks
     [Benchmark(Description = "WS 点查")]
     public Object? Point_WebSocket() => Scalar(_ws, $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'");
 
+    [Benchmark(Description = "REST 建连后点查")]
+    public Object? PointPerConnection_Rest() => ScalarAndClose(NewConnection("http"), PointSql());
+
+    [Benchmark(Description = "WS 建连后点查")]
+    public Object? PointPerConnection_WebSocket() => ScalarAndClose(NewConnection("ws"), PointSql());
+
     [Benchmark(Description = "REST 扫描 1 万行")]
     public Int32 Scan10k_Rest() => Scan(_rest, 10000);
 
@@ -162,6 +170,31 @@ public class ServerBenchmarks
         }
 
         return ExecuteNonQuery(connection, builder.ToString());
+    }
+
+    /// <summary>点查 SQL</summary>
+    private String PointSql() => $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'";
+
+    /// <summary>每条命令新建连接（ADO.NET 常规用法，XCode 的 DbSession 即如此）</summary>
+    private TDengineConnection NewConnection(String scheme)
+    {
+        var connection = Create(_server, scheme, _database);
+        connection.Open();
+
+        return connection;
+    }
+
+    /// <summary>点查并释放连接</summary>
+    private static Object? ScalarAndClose(TDengineConnection connection, String sql)
+    {
+        using (connection)
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = sql;
+            command.CommandTimeout = 300;
+
+            return command.ExecuteScalar();
+        }
     }
 
     /// <summary>逐列读取全部列（实体映射的典型取数方式）</summary>

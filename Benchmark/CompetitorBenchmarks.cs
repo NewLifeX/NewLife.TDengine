@@ -23,6 +23,8 @@ public class CompetitorBenchmarks
     private TDengineConnection _newWs = null!;
     private Official.TDengineConnection _officialWs = null!;
     private String _database = String.Empty;
+    private String _connectionString = String.Empty;
+    private String _officialConnectionString = String.Empty;
     private DateTime _point;
     private Int64 _id;
 
@@ -77,6 +79,8 @@ public class CompetitorBenchmarks
 
         _newWs = CreateWs(server, _database);
         _newWs.Open();
+        _connectionString = _newWs.ConnectionString;
+        _officialConnectionString = $"host={uri.Host};port={(uri.Port > 0 ? uri.Port : 6041)};username=root;password=taosdata;db={_database};protocol=WebSocket";
 
         var host = uri.Host;
         var port = uri.Port > 0 ? uri.Port : 6041;
@@ -150,6 +154,12 @@ public class CompetitorBenchmarks
 
     [Benchmark(Description = "官方 扫描 10 万行")]
     public Int32 Scan100k_Official() => ScanOfficial(_officialWs, 100000);
+
+    [Benchmark(Description = "NewLife 建连后点查")]
+    public Object? PointPerConnection_NewLife() => ScalarPerConnection();
+
+    [Benchmark(Description = "官方 建连后点查")]
+    public Object? PointPerConnection_Official() => ScalarPerConnectionOfficial();
 
     [Benchmark(Description = "NewLife 读全列 10 万行")]
     public Int32 ScanAll_NewLife() => ScanAll(_newWs, 100000);
@@ -304,6 +314,30 @@ public class CompetitorBenchmarks
         var rows = 0;
         while (reader.Read()) rows++;
         return rows;
+    }
+
+    /// <summary>每条命令新建连接后点查（ADO.NET 常规用法）</summary>
+    private Object? ScalarPerConnection()
+    {
+        using var connection = new TDengineConnection(_connectionString);
+        connection.Open();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'";
+        command.CommandTimeout = 300;
+
+        return command.ExecuteScalar();
+    }
+
+    private Object? ScalarPerConnectionOfficial()
+    {
+        using var connection = new Official.TDengineConnection(_officialConnectionString);
+        connection.Open();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'";
+
+        return command.ExecuteScalar();
     }
 
     private static Object? Scalar(TDengineConnection connection, String sql)
