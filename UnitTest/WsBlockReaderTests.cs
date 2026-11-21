@@ -41,6 +41,42 @@ public class WsBlockReaderTests
     }
 
     [Fact]
+    [System.ComponentModel.DisplayName("NCHAR 解码：尾部零填充按码点截断")]
+    public void DecodeNCharTrimsPadding()
+    {
+        var bytes = BuildUtf32("dev42", 16);
+
+        Assert.Equal("dev42", WsBlockReader.DecodeNChar(bytes, 0, bytes.Length));
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("NCHAR 解码：BMP 以外的码点展开成代理对")]
+    public void DecodeNCharWideCodePoint()
+    {
+        // U+1F600 需要两个 UTF-16 码元，直接按双字节拷贝会截断
+        var text = "a\U0001F600b";
+        var bytes = new Byte[text.Length * 4];
+        System.Text.Encoding.UTF32.GetBytes(text, 0, text.Length, bytes, 0);
+
+        Assert.Equal("a\U0001F600b", WsBlockReader.DecodeNChar(bytes, 0, bytes.Length));
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("NCHAR 解码：空内容与非 4 字节对齐回退 UTF8")]
+    public void DecodeNCharEdgeCases()
+    {
+        Assert.Equal(String.Empty, WsBlockReader.DecodeNChar([], 0, 0));
+
+        // 只有零填充时解码为空串
+        var padded = BuildUtf32("x", 4);
+        Assert.Equal(String.Empty, WsBlockReader.DecodeNChar(padded, 4, 12));
+        Assert.Equal("x", WsBlockReader.DecodeNChar(padded, 0, padded.Length));
+
+        var utf8 = System.Text.Encoding.UTF8.GetBytes("ab\0");
+        Assert.Equal("ab", WsBlockReader.DecodeNChar(utf8, 0, utf8.Length));
+    }
+
+    [Fact]
     public void ReadMultipleFixedColumns()
     {
         var block = BuildTwoFixedColumns();
@@ -192,6 +228,16 @@ public class WsBlockReaderTests
         Assert.Equal(10, rows[0][0]);
         Assert.Same(rows, result.Rows);
         Assert.Same(rows, result.Rows);
+    }
+
+    /// <summary>按 UTF-32LE 生成定长字符串，尾部补零到指定字符数</summary>
+    private static Byte[] BuildUtf32(String text, Int32 chars)
+    {
+        var padded = text.PadRight(chars, '\0');
+        var bytes = new Byte[padded.Length * 4];
+        System.Text.Encoding.UTF32.GetBytes(padded, 0, padded.Length, bytes, 0);
+
+        return bytes;
     }
 
     private static Byte[] BuildTypedBlock()

@@ -151,6 +151,12 @@ public class CompetitorBenchmarks
     [Benchmark(Description = "官方 扫描 10 万行")]
     public Int32 Scan100k_Official() => ScanOfficial(_officialWs, 100000);
 
+    [Benchmark(Description = "NewLife 读全列 10 万行")]
+    public Int32 ScanAll_NewLife() => ScanAll(_newWs, 100000);
+
+    [Benchmark(Description = "官方 读全列 10 万行")]
+    public Int32 ScanAll_Official() => ScanAllOfficial(_officialWs, 100000);
+
     [Benchmark(Description = "NewLife 扫描 100 万行")]
     public Int32 Scan1M_NewLife() => Scan(_newWs, 0);
 
@@ -204,6 +210,48 @@ public class CompetitorBenchmarks
         while (reader.Read())
         {
             sum += reader.GetInt32(1);
+            count++;
+        }
+
+        return count + (sum == Int64.MinValue ? 1 : 0);
+    }
+
+    /// <summary>逐列读取全部列（实体映射的典型取数方式）</summary>
+    private static Int32 ScanAll(TDengineConnection connection, Int32 limit)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT ts, v, temp, name FROM t_big LIMIT {limit}";
+        command.CommandTimeout = 300;
+        using var reader = command.ExecuteReader();
+
+        var count = 0;
+        var sum = 0L;
+        while (reader.Read())
+        {
+            sum += reader.GetDateTime(0).Ticks;
+            sum += reader.GetInt32(1);
+            sum += (Int64)reader.GetDouble(2);
+            sum += reader.GetString(3).Length;
+            count++;
+        }
+
+        return count + (sum == Int64.MinValue ? 1 : 0);
+    }
+
+    private static Int32 ScanAllOfficial(Official.TDengineConnection connection, Int32 limit)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT ts, v, temp, name FROM t_big LIMIT {limit}";
+        using var reader = command.ExecuteReader();
+
+        var count = 0;
+        var sum = 0L;
+        while (reader.Read())
+        {
+            sum += reader.GetDateTime(0).Ticks;
+            sum += reader.GetInt32(1);
+            sum += (Int64)reader.GetDouble(2);
+            sum += reader.GetString(3).Length;
             count++;
         }
 

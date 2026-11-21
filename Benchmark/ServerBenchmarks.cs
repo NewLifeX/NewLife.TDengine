@@ -131,6 +131,12 @@ public class ServerBenchmarks
     [Benchmark(Description = "WS 扫描 100 万行")]
     public Int32 Scan1M_WebSocket() => Scan(_ws, 0);
 
+    [Benchmark(Description = "REST 读全列 10 万行")]
+    public Int32 ScanAll100k_Rest() => ScanAll(_rest, 100000);
+
+    [Benchmark(Description = "WS 读全列 10 万行")]
+    public Int32 ScanAll100k_WebSocket() => ScanAll(_ws, 100000);
+
     [Benchmark(Description = "REST 聚合 100 万行")]
     public Int32 Aggregate_Rest() => Aggregate(_rest);
 
@@ -156,6 +162,28 @@ public class ServerBenchmarks
         }
 
         return ExecuteNonQuery(connection, builder.ToString());
+    }
+
+    /// <summary>逐列读取全部列（实体映射的典型取数方式）</summary>
+    private static Int32 ScanAll(TDengineConnection connection, Int32 limit)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT ts, v, temp, name FROM t_big LIMIT {limit}";
+        command.CommandTimeout = 300;
+        using var reader = command.ExecuteReader();
+
+        var count = 0;
+        var sum = 0L;
+        while (reader.Read())
+        {
+            sum += reader.GetDateTime(0).Ticks;
+            sum += reader.GetInt32(1);
+            sum += (Int64)reader.GetDouble(2);
+            sum += reader.GetString(3).Length;
+            count++;
+        }
+
+        return count + (sum == Int64.MinValue ? 1 : 0);
     }
 
     /// <summary>扫描至多指定行数并累加整型列，limit 为 0 表示全表</summary>
