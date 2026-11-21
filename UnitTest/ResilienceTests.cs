@@ -57,10 +57,10 @@ public class ResilienceTests
         using var server = new FakeRestServer2();
         server.Start();
 
-        // 第一个地址指向未监听端口
+        // 第一个地址指向必然无人监听的端口（不能用 server.Port+1，可能与 6041 等常用端口撞车）
         var builder = new TDengineConnectionStringBuilder
         {
-            Server = $"http://127.0.0.1:{server.Port + 1},http://127.0.0.1:{server.Port}",
+            Server = $"http://127.0.0.1:1,http://127.0.0.1:{server.Port}",
             Username = "root",
             Password = "taosdata",
             Timeout = 5,
