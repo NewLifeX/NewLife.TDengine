@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.WebSockets;
@@ -196,16 +197,27 @@ public sealed class WsSession : ITdSession
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_builder.CommandTimeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.CommandTimeout));
 
+        // 一个命令只注册一次取消：取消时唤醒所有在途响应等待，消息级等待不再各自注册
+        using var cancelRegistration = cts.Token.Register(() => FailAll(new TDengineException(
+            cancellationToken.IsCancellationRequested ? "WebSocket 命令已取消" : $"WebSocket 命令超时（{_builder.CommandTimeout} 秒）",
+            _client.State != WebSocketState.Open)));
+
         await _executeLock.WaitAsync(cts.Token).ConfigureAwait(false);
         try
         {
             if (_databaseChanged && !_database.IsNullOrEmpty())
             {
-                await ExecuteInternalAsync($"USE `{EscapeIdentifier(_database)}`", cts.Token).ConfigureAwait(false);
+                await ExecuteInternalAsync($"USE `{EscapeIdentifier(_database)}`", CancellationToken.None).ConfigureAwait(false);
                 _databaseChanged = false;
             }
 
-            return await ExecuteInternalAsync(sql, cts.Token).ConfigureAwait(false);
+            return await ExecuteInternalAsync(sql, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TDengineException ex) when (ex.IsTransient)
+        {
+            // 连接级故障：标记需要重连，交由连接层重试
+            if (_client.State != WebSocketState.Open) _opened = false;
+            throw;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -433,7 +445,15 @@ public sealed class WsSession : ITdSession
         if (_native)
         {
             // /ws：二进制查询帧，响应仍是 JSON（含列元数据与结果编号）
-            response = await SendAndWaitAsync(BuildNativeQueryFrame(reqId, sql), WebSocketMessageType.Binary, reqId, cancellationToken).ConfigureAwait(false);
+            var (frame, frameLength) = BuildNativeQueryFrame(reqId, sql);
+            try
+            {
+                response = await SendAndWaitAsync(frame, 0, frameLength, WebSocketMessageType.Binary, reqId, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<Byte>.Shared.Return(frame);
+            }
         }
         else
         {
@@ -585,14 +605,17 @@ public sealed class WsSession : ITdSession
 
     private static Int32 GetAt(List<Int32>? values, Int32 index) => values != null && index < values.Count ? values[index] : 0;
 
-    private async Task SendAsync(Byte[] data, WebSocketMessageType messageType, CancellationToken cancellationToken)
+    private Task SendAsync(Byte[] data, WebSocketMessageType messageType, CancellationToken cancellationToken) =>
+        SendAsync(data, 0, data.Length, messageType, cancellationToken);
+
+    private async Task SendAsync(Byte[] data, Int32 offset, Int32 count, WebSocketMessageType messageType, CancellationToken cancellationToken)
     {
         if (_client.State != WebSocketState.Open) throw new TDengineException("WebSocket 连接已关闭", true);
 
         var timeout = _builder.WriteTimeout;
         if (timeout <= 0)
         {
-            await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cancellationToken).ConfigureAwait(false);
+            await _client.SendAsync(new ArraySegment<Byte>(data, offset, count), messageType, true, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -600,7 +623,7 @@ public sealed class WsSession : ITdSession
         cts.CancelAfter(TimeSpan.FromSeconds(timeout));
         try
         {
-            await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cts.Token).ConfigureAwait(false);
+            await _client.SendAsync(new ArraySegment<Byte>(data, offset, count), messageType, true, cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -612,25 +635,29 @@ public sealed class WsSession : ITdSession
         SendAndWaitAsync(data, WebSocketMessageType.Text, reqId, cancellationToken);
 
     /// <summary>发送请求并等待响应</summary>
-    private async Task<WsResponse> SendAndWaitAsync(Byte[] data, WebSocketMessageType messageType, UInt64 reqId, CancellationToken cancellationToken)
+    private Task<WsResponse> SendAndWaitAsync(Byte[] data, WebSocketMessageType messageType, UInt64 reqId, CancellationToken cancellationToken) =>
+        SendAndWaitAsync(data, 0, data.Length, messageType, reqId, cancellationToken);
+
+    /// <summary>发送指定区间的请求并等待响应。请求缓冲可用池化数组，发送完成即可归还</summary>
+    private async Task<WsResponse> SendAndWaitAsync(Byte[] data, Int32 offset, Int32 count, WebSocketMessageType messageType, UInt64 reqId, CancellationToken cancellationToken)
     {
         var tcs = CreateCompletionSource<WsResponse>();
         _pending[reqId] = tcs;
 
         var timeout = _builder.ReadTimeout;
         using var timeoutCts = timeout > 0 ? new CancellationTokenSource(TimeSpan.FromSeconds(timeout)) : null;
-        using var registration = cancellationToken.Register(() =>
+        using var registration = cancellationToken.CanBeCanceled ? cancellationToken.Register(() =>
         {
             _pending.TryRemove(reqId, out _);
             tcs.TrySetCanceled();
-        });
-        using var timeoutRegistration = timeoutCts?.Token.Register(() =>
+        }) : default;
+        using var timeoutRegistration = timeoutCts != null ? timeoutCts.Token.Register(() =>
         {
             _pending.TryRemove(reqId, out _);
             tcs.TrySetException(new TDengineException($"WebSocket 读取超时（{timeout} 秒）", true));
-        });
+        }) : default;
 
-        await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
+        await SendAsync(data, offset, count, messageType, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -644,19 +671,20 @@ public sealed class WsSession : ITdSession
     }
 
     /// <summary>拼装 /ws 二进制查询帧：req_id(8) message_id(8) action(8) version(2) sql_len(4) sql</summary>
-    private static Byte[] BuildNativeQueryFrame(UInt64 reqId, String sql)
+    /// <remarks>缓冲从 ArrayPool 租用，发送完成后由调用方归还；大批量写入时 SQL 文本可达数十 KB</remarks>
+    private static (Byte[] Buffer, Int32 Length) BuildNativeQueryFrame(UInt64 reqId, String sql)
     {
-        // SQL 直接编码进帧内，省掉临时字节数组（大批量写入时 SQL 文本可达数十 KB）
-        var length = Encoding.UTF8.GetByteCount(sql);
-        var frame = new Byte[30 + length];
+        var sqlLength = Encoding.UTF8.GetByteCount(sql);
+        var total = 30 + sqlLength;
+        var frame = ArrayPool<Byte>.Shared.Rent(total);
         TdBinary.WriteUInt64LE(frame, 0, reqId);
         TdBinary.WriteUInt64LE(frame, 8, 0);
         TdBinary.WriteUInt64LE(frame, 16, NativeBinaryQuery);
         TdBinary.WriteUInt16LE(frame, 24, 1);
-        TdBinary.WriteInt32LE(frame, 26, length);
+        TdBinary.WriteInt32LE(frame, 26, sqlLength);
         Encoding.UTF8.GetBytes(sql, 0, sql.Length, frame, 30);
 
-        return frame;
+        return (frame, total);
     }
 
     /// <summary>拼装 /ws 取块帧：req_id(8) result_id(8) action(8) version(8)</summary>
@@ -686,11 +714,11 @@ public sealed class WsSession : ITdSession
         var tcs = CreateCompletionSource<Byte[]>();
         _binaryPending = tcs;
 
-        using var registration = cancellationToken.Register(() =>
+        using var registration = cancellationToken.CanBeCanceled ? cancellationToken.Register(() =>
         {
             if (_binaryPending == tcs) _binaryPending = null;
             tcs.TrySetCanceled();
-        });
+        }) : default;
 
         await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
 
