@@ -12,6 +12,7 @@ internal sealed class TDengineDataReader : DbDataReader
     private readonly TDengineCommand _command;
     private readonly CommandBehavior _behavior;
     private readonly TdResult _result;
+    private readonly ITdRowSource _source;
     private Int32 _rowIndex = -1;
     private Boolean _closed;
 
@@ -49,6 +50,7 @@ internal sealed class TDengineDataReader : DbDataReader
         _command = command;
         _behavior = behavior;
         _result = result;
+        _source = result.Source ?? new ArrayRowSource(result.Rows);
     }
 
     /// <summary>读取下一行</summary>
@@ -121,7 +123,7 @@ internal sealed class TDengineDataReader : DbDataReader
     {
         CheckRow();
 
-        var value = _result.Rows[_rowIndex][ordinal];
+        var value = _source.GetValue(_rowIndex, ordinal);
         return value ?? DBNull.Value;
     }
 
@@ -144,13 +146,19 @@ internal sealed class TDengineDataReader : DbDataReader
     {
         CheckRow();
 
-        return _result.Rows[_rowIndex][ordinal] == null;
+        return _source.GetValue(_rowIndex, ordinal) == null;
     }
 
     /// <summary>获取布尔值</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
-    public override Boolean GetBoolean(Int32 ordinal) => Convert.ToBoolean(GetValue(ordinal), CultureInfo.InvariantCulture);
+    public override Boolean GetBoolean(Int32 ordinal)
+    {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadBoolean(row, ordinal, out var value)) return value;
+
+        return Convert.ToBoolean(GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>获取字节</summary>
     /// <param name="ordinal">序号</param>
@@ -170,7 +178,13 @@ internal sealed class TDengineDataReader : DbDataReader
     /// <summary>获取时间</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
-    public override DateTime GetDateTime(Int32 ordinal) => Convert.ToDateTime(GetValue(ordinal), CultureInfo.InvariantCulture);
+    public override DateTime GetDateTime(Int32 ordinal)
+    {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadDateTime(row, ordinal, out var value)) return value;
+
+        return Convert.ToDateTime(GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>获取小数</summary>
     /// <param name="ordinal">序号</param>
@@ -185,7 +199,13 @@ internal sealed class TDengineDataReader : DbDataReader
     /// <summary>获取双精度</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
-    public override Double GetDouble(Int32 ordinal) => Convert.ToDouble(GetValue(ordinal), CultureInfo.InvariantCulture);
+    public override Double GetDouble(Int32 ordinal)
+    {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadDouble(row, ordinal, out var value)) return value;
+
+        return Convert.ToDouble(GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>获取单精度</summary>
     /// <param name="ordinal">序号</param>
@@ -205,22 +225,37 @@ internal sealed class TDengineDataReader : DbDataReader
     /// <summary>获取 32 位整数</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
-    public override Int32 GetInt32(Int32 ordinal) => Convert.ToInt32(GetValue(ordinal), CultureInfo.InvariantCulture);
+    public override Int32 GetInt32(Int32 ordinal)
+    {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadInt32(row, ordinal, out var value)) return value;
+
+        return Convert.ToInt32(GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>获取 64 位整数</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
-    public override Int64 GetInt64(Int32 ordinal) => Convert.ToInt64(GetValue(ordinal), CultureInfo.InvariantCulture);
+    public override Int64 GetInt64(Int32 ordinal)
+    {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadInt64(row, ordinal, out var value)) return value;
+
+        return Convert.ToInt64(GetValue(ordinal), CultureInfo.InvariantCulture);
+    }
 
     /// <summary>获取字符串</summary>
     /// <param name="ordinal">序号</param>
     /// <returns></returns>
     public override String GetString(Int32 ordinal)
     {
+        CheckRow();
+        if (_source is WsRowSource ws && ws.GetBlock(_rowIndex, out var row).TryReadString(row, ordinal, out var text)) return text;
+
         var value = GetValue(ordinal);
         return value switch
         {
-            String text => text,
+            String str => str,
             Byte[] bytes => Encoding.UTF8.GetString(bytes),
             _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? String.Empty,
         };

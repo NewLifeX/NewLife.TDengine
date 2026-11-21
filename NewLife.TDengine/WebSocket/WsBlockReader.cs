@@ -155,13 +155,154 @@ public sealed class WsBlockReader
         return bigEndian >= 0 && bigEndian <= block.Length ? bigEndian : 0;
     }
 
+    /// <summary>读取指定单元格的列类型</summary>
+    /// <param name="col">列号</param>
+    /// <returns></returns>
+    public TdDataType GetColumnType(Int32 col)
+    {
+        var type = _columns[col].DataType;
+        return type == TdDataType.Unknown ? TdDataTypeHelper.FromCode(ReadByte(HeaderSize + col * ColInfoSize)) : type;
+    }
+
+    /// <summary>读取 32 位整数。列类型可直接安全转换时成功，否则返回 <see langword="false"/> 由调用方回退</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadInt32(Int32 row, Int32 col, out Int32 value)
+    {
+        value = 0;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+
+        var type = GetColumnType(col);
+        if (type is not (TdDataType.Int or TdDataType.SmallInt or TdDataType.USmallInt or TdDataType.TinyInt or TdDataType.UTinyInt)) return false;
+        if (IsNull(row, col)) return false;
+
+        var start = _start + _offsets[col] + _bitmapLen + row * SizeOf(type);
+        value = type switch
+        {
+            TdDataType.Int => BitConverter.ToInt32(_block, start),
+            TdDataType.SmallInt => BitConverter.ToInt16(_block, start),
+            TdDataType.USmallInt => BitConverter.ToUInt16(_block, start),
+            TdDataType.TinyInt => (SByte)_block[start],
+            _ => _block[start],
+        };
+
+        return true;
+    }
+
+    /// <summary>读取 64 位整数。列类型可直接安全转换时成功，否则返回 <see langword="false"/> 由调用方回退</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadInt64(Int32 row, Int32 col, out Int64 value)
+    {
+        value = 0;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+
+        var type = GetColumnType(col);
+        if (type is not (TdDataType.BigInt or TdDataType.Int or TdDataType.UInt or TdDataType.SmallInt or TdDataType.USmallInt or TdDataType.TinyInt or TdDataType.UTinyInt)) return false;
+        if (IsNull(row, col)) return false;
+
+        var start = _start + _offsets[col] + _bitmapLen + row * SizeOf(type);
+        value = type switch
+        {
+            TdDataType.BigInt => BitConverter.ToInt64(_block, start),
+            TdDataType.Int => BitConverter.ToInt32(_block, start),
+            TdDataType.UInt => BitConverter.ToUInt32(_block, start),
+            TdDataType.SmallInt => BitConverter.ToInt16(_block, start),
+            TdDataType.USmallInt => BitConverter.ToUInt16(_block, start),
+            TdDataType.TinyInt => (SByte)_block[start],
+            _ => _block[start],
+        };
+
+        return true;
+    }
+
+    /// <summary>读取布尔值</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadBoolean(Int32 row, Int32 col, out Boolean value)
+    {
+        value = false;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+        if (GetColumnType(col) != TdDataType.Bool || IsNull(row, col)) return false;
+
+        value = _block[_start + _offsets[col] + _bitmapLen + row] != 0;
+        return true;
+    }
+
+    /// <summary>读取双精度浮点数</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadDouble(Int32 row, Int32 col, out Double value)
+    {
+        value = 0;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+
+        var type = GetColumnType(col);
+        if (type is not (TdDataType.Double or TdDataType.Float) || IsNull(row, col)) return false;
+
+        var start = _start + _offsets[col] + _bitmapLen + row * SizeOf(type);
+        value = type == TdDataType.Double ? BitConverter.ToDouble(_block, start) : BitConverter.ToSingle(_block, start);
+        return true;
+    }
+
+    /// <summary>读取时间戳列</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadDateTime(Int32 row, Int32 col, out DateTime value)
+    {
+        value = default;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+        if (GetColumnType(col) != TdDataType.Timestamp || IsNull(row, col)) return false;
+
+        value = ToDateTime(BitConverter.ToInt64(_block, _start + _offsets[col] + _bitmapLen + row * 8));
+        return true;
+    }
+
+    /// <summary>读取字符串列。直接解码，不产生中间字节数组</summary>
+    /// <param name="row">行号</param>
+    /// <param name="col">列号</param>
+    /// <param name="value">值</param>
+    /// <returns></returns>
+    internal Boolean TryReadString(Int32 row, Int32 col, out String value)
+    {
+        value = String.Empty;
+        if (row < 0 || row >= _rows || col < 0 || col >= _cols) return false;
+        if (GetColumnType(col) != TdDataType.NChar) return false;
+
+        var offset = ReadInt32(_offsets[col] + row * 4);
+        if (offset < 0) return false;
+
+        var start = _offsets[col] + _rows * 4 + offset;
+        if (start < 0 || start + 2 > _length) return false;
+
+        var length = ReadUInt16(start);
+        var dataStart = start + 2;
+        if (length > 0 && dataStart + length > _length) return false;
+
+        var text = length >= 4 && length % 4 == 0
+            ? Encoding.UTF32.GetString(_block, _start + dataStart, length)
+            : Encoding.UTF8.GetString(_block, _start + dataStart, (Int32)length);
+
+        value = text.TrimEnd('\0');
+        return true;
+    }
+
     /// <summary>读取指定单元格</summary>
     /// <param name="row">行号</param>
     /// <param name="col">列号</param>
     /// <returns></returns>
     public Object? Read(Int32 row, Int32 col)
-    {
-        if (row < 0 || row >= _rows) throw new ArgumentOutOfRangeException(nameof(row));
+    {        if (row < 0 || row >= _rows) throw new ArgumentOutOfRangeException(nameof(row));
         if (col < 0 || col >= _cols) throw new ArgumentOutOfRangeException(nameof(col));
 
         var column = _columns[col];
@@ -194,8 +335,7 @@ public sealed class WsBlockReader
     }
 
     private Object? ReadVariable(Int32 row, Int32 col, TdDataType type, TdColumn column)
-    {
-        // 变长列没有 null 位图，列数据前是 rows*4 的偏移数组，-1 表示空
+    {        // 变长列没有 null 位图，列数据前是 rows*4 的偏移数组，-1 表示空
         var offset = ReadInt32(_offsets[col] + row * 4);
         if (offset < 0) return null;
 

@@ -216,20 +216,20 @@ public sealed class WsSession : ITdSession
         if (query.IsUpdate) return TdResult.FromAffected(query.AffectedRows);
         if (query.ResultId == 0 || query.Columns.Length == 0) return new TdResult { AffectedRows = query.AffectedRows };
 
-        // 先把所有二进制块收齐，按块头行数一次性分配结果数组，避免 List 扩容与 ToArray 复制
+        // 先把所有二进制块收齐，交给行数据源按需解码
         var blocks = new List<(Byte[] Data, Int32 Offset)>();
-        var count = 0;
         try
         {
             while (true)
             {
                 Byte[]? data;
                 Int32 offset;
+                var finished = false;
                 if (_native)
                 {
                     // /ws：取块响应自带完成标志，无需额外的 JSON fetch
                     var fetch = await FetchNativeAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
-                    if (fetch.Finished || fetch.Data == null) break;
+                    finished = fetch.Finished;
                     data = fetch.Data;
                     offset = fetch.Offset;
                 }
@@ -245,11 +245,16 @@ public sealed class WsSession : ITdSession
                     offset = BlockHeaderSize;
                 }
 
-                var rows = WsBlockReader.PeekRows(data, offset);
-                if (rows <= 0) break;
+                // 完成标志可能与最后一块同帧返回，先收下块再结束
+                if (data != null)
+                {
+                    var rows = WsBlockReader.PeekRows(data, offset);
+                    if (rows <= 0) break;
 
-                count += rows;
-                blocks.Add((data, offset));
+                    blocks.Add((data, offset));
+                }
+
+                if (data == null || finished) break;
             }
         }
         finally
@@ -257,21 +262,9 @@ public sealed class WsSession : ITdSession
             await FreeResultAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
         }
 
-        var all = new Object?[count][];
-        var index = 0;
-        foreach (var block in blocks)
-        {
-            var reader = new WsBlockReader(block.Data, block.Offset, block.Data.Length, query.Columns, query.Precision, _timeZone);
-            index += reader.ReadAll(all, index);
-        }
-
-        return new TdResult
-        {
-            Columns = query.Columns,
-            Rows = all,
-        };
+        // 按需解码：把块交给行数据源，读取器逐行取值时才解码，避免预先构造整份行数组
+        return TdResult.FromSource(query.Columns, new WsRowSource(blocks, query.Columns, query.Precision, _timeZone));
     }
-
     private async Task<WsQueryResult> QueryAsync(String sql, CancellationToken cancellationToken)
     {
         var reqId = NextReqId();
@@ -381,15 +374,16 @@ public sealed class WsSession : ITdSession
             throw new TDengineException(code, message.IsNullOrEmpty() ? "WebSocket fetch 失败" : message);
         }
 
-        if (data[50 + messageLength] != 0) return new NativeFetch { Finished = true };
+        // 完成标志与块可能同帧返回，先解析块再决定是否结束
+        var finished = data[50 + messageLength] != 0;
 
         var offset = 55 + messageLength;
-        if (offset + 4 > data.Length) return new NativeFetch();
+        if (offset + 4 > data.Length) return new NativeFetch { Finished = finished };
 
         var blockLength = BitConverter.ToInt32(data, 51 + messageLength);
-        if (blockLength <= 0 || offset + blockLength > data.Length) return new NativeFetch();
+        if (blockLength <= 0 || offset + blockLength > data.Length) return new NativeFetch { Finished = finished };
 
-        return new NativeFetch { Data = data, Offset = offset };
+        return new NativeFetch { Data = data, Offset = offset, Finished = finished };
     }
 
     private async Task FreeResultAsync(UInt64 resultId, CancellationToken cancellationToken)
