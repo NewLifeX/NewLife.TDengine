@@ -218,6 +218,55 @@ public sealed class WsSession : ITdSession
         }
     }
 
+    /// <summary>Schemaless 写入（行协议 / Telnet / JSON）</summary>
+    /// <param name="data">待写入数据。行协议每行一条记录</param>
+    /// <param name="protocol">写入协议</param>
+    /// <param name="precision">时间戳精度</param>
+    /// <param name="ttl">数据过期时间，0 表示不过期</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    public async Task ExecuteSchemalessAsync(String data, TdSchemalessProtocol protocol, TdSchemalessPrecision precision, Int32 ttl, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        if (data.IsNullOrEmpty()) throw new ArgumentException("Schemaless 数据不能为空", nameof(data));
+        if (!_opened || _client.State != WebSocketState.Open) await OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await _executeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_databaseChanged && !_database.IsNullOrEmpty())
+            {
+                await ExecuteInternalAsync($"USE `{EscapeIdentifier(_database)}`", cancellationToken).ConfigureAwait(false);
+                _databaseChanged = false;
+            }
+
+            var reqId = NextReqId();
+            var builder = new StringBuilder(64 + data.Length + 32);
+            builder.Append("{\"action\":\"insert\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture))
+                   .Append(",\"protocol\":").Append(((Int32)protocol).ToString(CultureInfo.InvariantCulture))
+                   .Append(",\"precision\":");
+            TdJson.AppendString(builder, GetPrecisionText(precision));
+            builder.Append(",\"ttl\":").Append(ttl.ToString(CultureInfo.InvariantCulture))
+                   .Append(",\"data\":");
+            TdJson.AppendString(builder, data);
+            builder.Append("}}");
+
+            var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(builder.ToString()), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+            if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "Schemaless 写入失败");
+        }
+        finally
+        {
+            _executeLock.Release();
+        }
+    }
+
+    private static String GetPrecisionText(TdSchemalessPrecision precision) => precision switch
+    {
+        TdSchemalessPrecision.MicroSecond => "us",
+        TdSchemalessPrecision.NanoSecond => "ns",
+        _ => "ms",
+    };
+
     private async Task<TdResult> ExecuteInternalAsync(String sql, CancellationToken cancellationToken)
     {
         var query = await QueryAsync(sql, cancellationToken).ConfigureAwait(false);

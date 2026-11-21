@@ -235,6 +235,27 @@ public partial class TDengineConnection : DbConnection
         return false;
     }
 
+    /// <summary>Schemaless 写入（行协议 / Telnet / JSON）</summary>
+    /// <param name="data">待写入数据。行协议每行一条记录，例如 <c>weather,city=shanghai temp=21.5 1700000000000</c></param>
+    /// <param name="protocol">写入协议，默认行协议</param>
+    /// <param name="precision">时间戳精度，默认毫秒</param>
+    /// <param name="ttl">数据过期时间（秒），0 表示不过期</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    /// <remarks>
+    /// 仅 WebSocket 模式支持：taosAdapter 只在 <c>/ws</c> 上提供 schemaless 入口，REST 模式会抛 <see cref="NotSupportedException"/>。
+    /// 写入目标数据库来自连接串的 <c>Database</c>，或 <see cref="ChangeDatabase"/>。
+    /// </remarks>
+    public async Task WriteSchemalessAsync(String data, TdSchemalessProtocol protocol = TdSchemalessProtocol.Line, TdSchemalessPrecision precision = TdSchemalessPrecision.MilliSecond, Int32 ttl = 0, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        if (_session == null) throw new InvalidOperationException("数据库连接未打开");
+        if (_session is not NewLife.TDengine.WebSocket.WsSession session)
+            throw new NotSupportedException("Schemaless 写入仅支持 WebSocket 连接（taosAdapter 的 REST 接口不提供 schemaless）");
+
+        await session.ExecuteSchemalessAsync(data, protocol, precision, ttl, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>销毁</summary>
     /// <param name="disposing">是否释放托管资源</param>
     protected override void Dispose(Boolean disposing)
