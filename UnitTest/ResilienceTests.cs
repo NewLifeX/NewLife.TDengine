@@ -107,6 +107,105 @@ public class ResilienceTests
     }
 
     [Fact]
+    [System.ComponentModel.DisplayName("连接池复用已建立的 WebSocket 会话")]
+    public async Task Pool_ReusesSession()
+    {
+        using var server = new FakeWsServer2();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+        };
+
+        // 三条命令各开关一次连接，只应握手一次
+        for (var i = 0; i < 3; i++)
+        {
+            using var connection = new TDengineConnection(builder.ConnectionString);
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT v FROM t";
+            Assert.Equal(7, Convert.ToInt32(command.ExecuteScalar()));
+        }
+
+        Assert.Equal(1, server.ConnectionCount);
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("关闭连接池后每次打开都重新握手")]
+    public async Task Pool_DisabledOpensEveryTime()
+    {
+        using var server = new FakeWsServer2();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+            Pooling = false,
+        };
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var connection = new TDengineConnection(builder.ConnectionString);
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT v FROM t";
+            Assert.Equal(7, Convert.ToInt32(command.ExecuteScalar()));
+        }
+
+        Assert.Equal(3, server.ConnectionCount);
+    }
+
+    [Fact]
+    [System.ComponentModel.DisplayName("切库后的会话不再放回连接池")]
+    public async Task Pool_DropsSessionAfterChangeDatabase()
+    {
+        using var server = new FakeWsServer2();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+        };
+
+        using (var connection = new TDengineConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+            connection.ChangeDatabase("other_db");
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT v FROM t";
+            Assert.Equal(7, Convert.ToInt32(command.ExecuteScalar()));
+        }
+
+        // 会话里已经带了别的库状态，下次打开必须重新握手
+        using (var connection = new TDengineConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT v FROM t";
+            Assert.Equal(7, Convert.ToInt32(command.ExecuteScalar()));
+        }
+
+        Assert.Equal(2, server.ConnectionCount);
+    }
+
+    [Fact]
     [System.ComponentModel.DisplayName("读超时到点抛出连接级异常")]
     public async Task ReadTimeout_Throws()
     {
