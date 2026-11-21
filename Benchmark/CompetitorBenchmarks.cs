@@ -8,22 +8,23 @@ using Official = TDengine.Data.Client;
 
 namespace Benchmark;
 
-/// <summary>竞品对比基准：NewLife.TDengine 与官方 TDengine.Connector 在 WebSocket 上的同机对比</summary>
+/// <summary>与官方 C# 连接器的同机对比：海量时序数据的写入与查询</summary>
 /// <remarks>
-/// 两侧使用同一个服务端、同一个库表与同一批 SQL，连接在 <see cref="Setup"/> 中打开，基准方法内不含连接建立。
-/// 官方驱动 WebSocket 走 <c>/ws</c> 的二进制查询协议，本项目走 <c>/rest/ws</c> 的 JSON + 二进制块协议，
-/// 协议差异本身包含在结果里，因此对比结论只描述“开箱默认配置下的整体表现”。
-/// 需要设置环境变量 <c>TDENGINE_SERVER</c>，例如 <c>http://127.0.0.1:6041</c>。
+/// 两侧在同一进程内交替执行，连同一个服务端、同一个库表、同一批 SQL；
+/// 官方连接器用 <c>protocol=WebSocket</c>（走 <c>/ws</c> 二进制协议），与本项目默认协议一致。
 /// </remarks>
 [MemoryDiagnoser]
 [ShortRunJob]
 public class CompetitorBenchmarks
 {
-    private static Int64 _id;
+    private const Int32 Rows = 1_000_000;
+    private const Int32 BatchSize = 5000;
 
     private TDengineConnection _newWs = null!;
     private Official.TDengineConnection _officialWs = null!;
     private String _database = String.Empty;
+    private DateTime _point;
+    private Int64 _id;
 
     [GlobalSetup]
     public void Setup()
@@ -32,39 +33,54 @@ public class CompetitorBenchmarks
         if (server.IsNullOrWhiteSpace()) throw new InvalidOperationException("请先设置 TDENGINE_SERVER，例如 http://127.0.0.1:6041");
 
         var uri = new Uri(server);
-        var host = uri.Host;
-        var port = uri.IsDefaultPort ? 6041 : uri.Port;
-        _database = "nl_cmp_" + Guid.NewGuid().ToString("N")[..8];
+        _database = "nl_comp_" + Guid.NewGuid().ToString("N")[..8];
+        _point = new DateTime(2026, 1, 1).AddSeconds(Rows / 2);
 
-        using (var connection = Create(server, "http", null))
+        using (var connection = new TDengineConnection(new TDengineConnectionStringBuilder
+        {
+            Server = server,
+            Username = "root",
+            Password = "taosdata",
+            CommandTimeout = 300,
+        }.ConnectionString))
         {
             connection.Open();
             Execute(connection, $"CREATE DATABASE IF NOT EXISTS {_database}");
         }
 
-        using (var connection = Create(server, "http", _database))
+        using (var connection = new TDengineConnection(new TDengineConnectionStringBuilder
+        {
+            Server = server,
+            Database = _database,
+            Username = "root",
+            Password = "taosdata",
+            CommandTimeout = 300,
+        }.ConnectionString))
         {
             connection.Open();
-            Execute(connection, "CREATE TABLE IF NOT EXISTS t_small (ts TIMESTAMP, v INT)");
+            Execute(connection, "CREATE TABLE IF NOT EXISTS t_big (ts TIMESTAMP, v INT, temp DOUBLE, name NCHAR(16))");
             Execute(connection, "CREATE TABLE IF NOT EXISTS t_write (ts TIMESTAMP, v INT)");
 
-            for (var offset = 0; offset < 10000; offset += 2000)
+            for (var offset = 0; offset < Rows; offset += BatchSize)
             {
-                var builder = new StringBuilder("INSERT INTO t_small VALUES ");
-                for (var i = offset; i < offset + 2000; i++)
+                var builder = new StringBuilder(BatchSize * 48);
+                builder.Append("INSERT INTO t_big VALUES ");
+                for (var i = offset; i < offset + BatchSize; i++)
                 {
+                    if (i > offset) builder.Append(' ');
                     var ts = new DateTime(2026, 1, 1).AddSeconds(i).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-                    builder.Append($"('{ts}', {i}) ");
+                    builder.Append($"('{ts}', {i}, {i * 0.5}, 'dev{i % 100}')");
                 }
                 Execute(connection, builder.ToString());
             }
         }
 
-        _newWs = Create(server, "ws", _database);
+        _newWs = CreateWs(server, _database);
         _newWs.Open();
 
-        _officialWs = new Official.TDengineConnection(
-            $"host={host};port={port};username=root;password=taosdata;db={_database};protocol=WebSocket");
+        var host = uri.Host;
+        var port = uri.Port > 0 ? uri.Port : 6041;
+        _officialWs = new Official.TDengineConnection($"host={host};port={port};username=root;password=taosdata;db={_database};protocol=WebSocket");
         _officialWs.Open();
     }
 
@@ -79,7 +95,13 @@ public class CompetitorBenchmarks
         try
         {
             var server = Environment.GetEnvironmentVariable("TDENGINE_SERVER")!;
-            using var connection = Create(server, "http", null);
+            using var connection = new TDengineConnection(new TDengineConnectionStringBuilder
+            {
+                Server = server,
+                Username = "root",
+                Password = "taosdata",
+                CommandTimeout = 300,
+            }.ConnectionString);
             connection.Open();
             Execute(connection, $"DROP DATABASE IF EXISTS {_database}");
         }
@@ -89,52 +111,158 @@ public class CompetitorBenchmarks
         }
     }
 
-    [Benchmark(Baseline = true, Description = "NewLife WS SELECT 1")]
-    public Object? Select1_NewLife() => Scalar(_newWs, "SELECT 1");
+    // 写入
 
-    [Benchmark(Description = "官方 WS SELECT 1")]
-    public Object? Select1_Official() => ScalarOfficial(_officialWs, "SELECT 1");
+    [Benchmark(Baseline = true, Description = "NewLife 写入 1 行")]
+    public Int32 Insert1_NewLife() => Insert(_newWs, 1, "t_write");
 
-    [Benchmark(Description = "NewLife WS 读取 10000 行")]
-    public Int32 Query10k_NewLife() => ReadAll(_newWs, "SELECT ts, v FROM t_small");
+    [Benchmark(Description = "官方 写入 1 行")]
+    public Int32 Insert1_Official() => InsertOfficial(_officialWs, 1, "t_write");
 
-    [Benchmark(Description = "官方 WS 读取 10000 行")]
-    public Int32 Query10k_Official() => ReadAllOfficial(_officialWs, "SELECT ts, v FROM t_small");
+    [Benchmark(Description = "NewLife 写入 100 行")]
+    public Int32 Insert100_NewLife() => Insert(_newWs, 100, "t_write");
 
-    [Benchmark(Description = "NewLife WS 单行写入")]
-    public Int32 Insert1_NewLife() => Insert(_newWs, 1);
+    [Benchmark(Description = "官方 写入 100 行")]
+    public Int32 Insert100_Official() => InsertOfficial(_officialWs, 100, "t_write");
 
-    [Benchmark(Description = "官方 WS 单行写入")]
-    public Int32 Insert1_Official() => InsertOfficial(_officialWs, 1);
+    [Benchmark(Description = "NewLife 写入 1000 行")]
+    public Int32 Insert1000_NewLife() => Insert(_newWs, 1000, "t_write");
 
-    [Benchmark(Description = "NewLife WS 批量写入 100 行")]
-    public Int32 Insert100_NewLife() => Insert(_newWs, 100);
+    [Benchmark(Description = "官方 写入 1000 行")]
+    public Int32 Insert1000_Official() => InsertOfficial(_officialWs, 1000, "t_write");
 
-    [Benchmark(Description = "官方 WS 批量写入 100 行")]
-    public Int32 Insert100_Official() => InsertOfficial(_officialWs, 100);
+    // 查询
 
-    private static String BuildInsert(Int32 count)
+    [Benchmark(Description = "NewLife 点查")]
+    public Object? Point_NewLife() => Scalar(_newWs, $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'");
+
+    [Benchmark(Description = "官方 点查")]
+    public Object? Point_Official() => ScalarOfficial(_officialWs, $"SELECT v FROM t_big WHERE ts = '{_point:yyyy-MM-dd HH:mm:ss.fff}'");
+
+    [Benchmark(Description = "NewLife 扫描 1 万行")]
+    public Int32 Scan10k_NewLife() => Scan(_newWs, 10000);
+
+    [Benchmark(Description = "官方 扫描 1 万行")]
+    public Int32 Scan10k_Official() => ScanOfficial(_officialWs, 10000);
+
+    [Benchmark(Description = "NewLife 扫描 10 万行")]
+    public Int32 Scan100k_NewLife() => Scan(_newWs, 100000);
+
+    [Benchmark(Description = "官方 扫描 10 万行")]
+    public Int32 Scan100k_Official() => ScanOfficial(_officialWs, 100000);
+
+    [Benchmark(Description = "NewLife 扫描 100 万行")]
+    public Int32 Scan1M_NewLife() => Scan(_newWs, 0);
+
+    [Benchmark(Description = "官方 扫描 100 万行")]
+    public Int32 Scan1M_Official() => ScanOfficial(_officialWs, 0);
+
+    [Benchmark(Description = "NewLife 聚合 100 万行")]
+    public Int32 Aggregate_NewLife() => Aggregate(_newWs);
+
+    [Benchmark(Description = "官方 聚合 100 万行")]
+    public Int32 Aggregate_Official() => AggregateOfficial(_officialWs);
+
+    [Benchmark(Description = "NewLife 时间窗口 100 万行")]
+    public Int32 Interval_NewLife() => Interval(_newWs);
+
+    [Benchmark(Description = "官方 时间窗口 100 万行")]
+    public Int32 Interval_Official() => IntervalOfficial(_officialWs);
+
+    private static String BuildInsert(Int32 count, String table, ref Int64 id)
     {
-        var builder = new StringBuilder("INSERT INTO t_write VALUES ");
+        var builder = new StringBuilder(count * 48);
+        builder.Append("INSERT INTO ").Append(table).Append(" VALUES ");
         for (var i = 0; i < count; i++)
         {
-            var id = Interlocked.Increment(ref _id);
-            var ts = new DateTime(2027, 1, 1).AddMilliseconds(id).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-            builder.Append($"('{ts}', {id}) ");
+            if (i > 0) builder.Append(' ');
+            var value = Interlocked.Increment(ref id);
+            var ts = new DateTime(2027, 1, 1).AddMilliseconds(value).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+            builder.Append($"('{ts}', {value})");
         }
 
         return builder.ToString();
     }
 
-    private Int32 Insert(TDengineConnection connection, Int32 count) => ExecuteNonQuery(connection, BuildInsert(count));
+    private Int32 Insert(TDengineConnection connection, Int32 count, String table) => ExecuteNonQuery(connection, BuildInsert(count, table, ref _id));
 
-    private static Int32 InsertOfficial(Official.TDengineConnection connection, Int32 count) => ExecuteNonQueryOfficial(connection, BuildInsert(count));
+    private Int32 InsertOfficial(Official.TDengineConnection connection, Int32 count, String table) => ExecuteNonQueryOfficial(connection, BuildInsert(count, table, ref _id));
+
+    private static String ScanSql(Int32 limit) => limit > 0
+        ? $"SELECT ts, v, temp, name FROM t_big LIMIT {limit}"
+        : "SELECT ts, v, temp, name FROM t_big";
+
+    private static Int32 Scan(TDengineConnection connection, Int32 limit)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = ScanSql(limit);
+        command.CommandTimeout = 300;
+        using var reader = command.ExecuteReader();
+
+        var count = 0;
+        var sum = 0L;
+        while (reader.Read())
+        {
+            sum += reader.GetInt32(1);
+            count++;
+        }
+
+        return count + (sum == Int64.MinValue ? 1 : 0);
+    }
+
+    private static Int32 ScanOfficial(Official.TDengineConnection connection, Int32 limit)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = ScanSql(limit);
+        using var reader = command.ExecuteReader();
+
+        var count = 0;
+        var sum = 0L;
+        while (reader.Read())
+        {
+            sum += reader.GetInt32(1);
+            count++;
+        }
+
+        return count + (sum == Int64.MinValue ? 1 : 0);
+    }
+
+    private static Int32 Aggregate(TDengineConnection connection) => CountRows(connection, "SELECT COUNT(*), AVG(temp), MAX(v) FROM t_big");
+
+    private static Int32 AggregateOfficial(Official.TDengineConnection connection) => CountRowsOfficial(connection, "SELECT COUNT(*), AVG(temp), MAX(v) FROM t_big");
+
+    private static Int32 Interval(TDengineConnection connection) => CountRows(connection, "SELECT _wstart, AVG(temp), MAX(v) FROM t_big INTERVAL(1h)");
+
+    private static Int32 IntervalOfficial(Official.TDengineConnection connection) => CountRowsOfficial(connection, "SELECT _wstart, AVG(temp), MAX(v) FROM t_big INTERVAL(1h)");
+
+    private static Int32 CountRows(TDengineConnection connection, String sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.CommandTimeout = 300;
+        using var reader = command.ExecuteReader();
+
+        var rows = 0;
+        while (reader.Read()) rows++;
+        return rows;
+    }
+
+    private static Int32 CountRowsOfficial(Official.TDengineConnection connection, String sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        using var reader = command.ExecuteReader();
+
+        var rows = 0;
+        while (reader.Read()) rows++;
+        return rows;
+    }
 
     private static Object? Scalar(TDengineConnection connection, String sql)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 60;
+        command.CommandTimeout = 300;
         return command.ExecuteScalar();
     }
 
@@ -145,34 +273,11 @@ public class CompetitorBenchmarks
         return command.ExecuteScalar();
     }
 
-    private static Int32 ReadAll(TDengineConnection connection, String sql)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.CommandTimeout = 60;
-        using var reader = command.ExecuteReader();
-
-        var total = 0;
-        while (reader.Read()) total += reader.GetInt32(1);
-        return total;
-    }
-
-    private static Int32 ReadAllOfficial(Official.TDengineConnection connection, String sql)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        using var reader = command.ExecuteReader();
-
-        var total = 0;
-        while (reader.Read()) total += reader.GetInt32(1);
-        return total;
-    }
-
     private static Int32 ExecuteNonQuery(TDengineConnection connection, String sql)
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 60;
+        command.CommandTimeout = 300;
         return command.ExecuteNonQuery();
     }
 
@@ -187,23 +292,23 @@ public class CompetitorBenchmarks
     {
         using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 60;
+        command.CommandTimeout = 300;
         command.ExecuteNonQuery();
     }
 
-    private static TDengineConnection Create(String server, String scheme, String? database)
+    private static TDengineConnection CreateWs(String server, String database)
     {
         var uri = new Uri(server);
-        var builder = new UriBuilder(uri) { Scheme = scheme, Path = String.Empty, Query = String.Empty, Fragment = String.Empty };
+        var builder = new UriBuilder(uri) { Scheme = "ws", Path = String.Empty, Query = String.Empty, Fragment = String.Empty };
 
         return new TDengineConnection(new TDengineConnectionStringBuilder
         {
             Server = builder.Uri.ToString().TrimEnd('/'),
-            Database = database ?? String.Empty,
+            Database = database,
             Username = "root",
             Password = "taosdata",
             Timeout = 30,
-            CommandTimeout = 60,
+            CommandTimeout = 300,
         }.ConnectionString);
     }
 }
