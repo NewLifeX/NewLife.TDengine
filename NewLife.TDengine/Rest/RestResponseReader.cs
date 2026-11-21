@@ -82,20 +82,22 @@ internal static class RestResponseReader
         if (!reader.IsClosed) throw new TDengineException($"无法解析 REST 响应：{Preview(body)}");
 
         var columns = hasMeta ? ParseColumns(body, metaStart, metaLength, metaCount) : [];
-        var rows = hasData ? ParseRows(body, dataStart, dataLength, dataCount, columns) : [];
 
-        var result = new TdResult
-        {
-            Columns = columns,
-            Rows = rows,
-        };
+        // 按需解码：只记录行首位置，访问具体单元格时才解析，避免大结果集预先构造整份行数组
+        var source = hasData && columns.Length > 0 ? RestRowSource.Create(body, dataStart, dataLength, columns) : null;
+        var result = source != null ? TdResult.FromSource(columns, source) : new TdResult { Columns = columns };
+        if (source == null && hasData && columns.Length == 0) result.Rows = ParseRows(body, dataStart, dataLength, dataCount, []);
 
         if (rowsField.HasValue) result.AffectedRows = rowsField.Value;
 
         if (columns.Length == 1 && columns[0].Name.EqualIgnoreCase("affected_rows"))
         {
             result.IsUpdate = true;
-            if (rows.Length > 0 && rows[0].Length > 0) result.AffectedRows = ToInt64(rows[0][0]);
+            if (result.RowCount > 0)
+            {
+                var value = source != null ? source.GetValue(0, 0) : result.Rows[0][0];
+                result.AffectedRows = ToInt64(value);
+            }
         }
 
         return result;
@@ -159,7 +161,7 @@ internal static class RestResponseReader
         return columns.ToArray();
     }
 
-    private static Object?[][] ParseRows(Byte[] body, Int32 start, Int32 length, Int32 count, TdColumn[] columns)
+    internal static Object?[][] ParseRows(Byte[] body, Int32 start, Int32 length, Int32 count, TdColumn[] columns)
     {
         var reader = new TdJsonReader(body, start, length);
         if (!reader.BeginArray()) return [];
@@ -191,7 +193,7 @@ internal static class RestResponseReader
         return rows;
     }
 
-    private static Object? ReadCell(ref TdJsonReader reader, TdColumn column)
+    internal static Object? ReadCell(ref TdJsonReader reader, TdColumn column)
     {
         if (reader.TryReadNull()) return null;
 

@@ -135,6 +135,15 @@ internal sealed class TDengineDataReader : DbDataReader
         if (values == null) throw new ArgumentNullException(nameof(values));
 
         var count = Math.Min(values.Length, FieldCount);
+        if (_source is Rest.RestRowSource rest)
+        {
+            // REST 走整行解码，避免逐列重新扫描同一行正文
+            CheckRow();
+            rest.ReadRow(_rowIndex, values, count);
+            for (var i = 0; i < count; i++) values[i] ??= DBNull.Value;
+            return count;
+        }
+
         for (var i = 0; i < count; i++) values[i] = GetValue(i);
         return count;
     }
