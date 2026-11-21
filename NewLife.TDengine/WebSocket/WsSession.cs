@@ -473,14 +473,15 @@ public sealed class WsSession : ITdSession
     /// <summary>拼装 /ws 二进制查询帧：req_id(8) message_id(8) action(8) version(2) sql_len(4) sql</summary>
     private static Byte[] BuildNativeQueryFrame(UInt64 reqId, String sql)
     {
-        var bytes = Encoding.UTF8.GetBytes(sql);
-        var frame = new Byte[30 + bytes.Length];
+        // SQL 直接编码进帧内，省掉临时字节数组（大批量写入时 SQL 文本可达数十 KB）
+        var length = Encoding.UTF8.GetByteCount(sql);
+        var frame = new Byte[30 + length];
         TdBinary.WriteUInt64LE(frame, 0, reqId);
         TdBinary.WriteUInt64LE(frame, 8, 0);
         TdBinary.WriteUInt64LE(frame, 16, NativeBinaryQuery);
         TdBinary.WriteUInt16LE(frame, 24, 1);
-        TdBinary.WriteInt32LE(frame, 26, bytes.Length);
-        Buffer.BlockCopy(bytes, 0, frame, 30, bytes.Length);
+        TdBinary.WriteInt32LE(frame, 26, length);
+        Encoding.UTF8.GetBytes(sql, 0, sql.Length, frame, 30);
 
         return frame;
     }
