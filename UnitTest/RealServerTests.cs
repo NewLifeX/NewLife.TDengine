@@ -14,19 +14,15 @@ namespace UnitTest;
 [Trait("Category", "RealServer")]
 public class RealServerTests
 {
-    private static String? Server => Environment.GetEnvironmentVariable("TDENGINE_SERVER");
-
-    private static Boolean Enabled => !Server.IsNullOrWhiteSpace();
-
     public static TheoryData<String> Transports => new() { "http", "ws" };
 
     #region 连接
     [Fact]
     public async Task Rest_OpenAndVersion()
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        using var connection = NewConnection("http", null);
+        using var connection = RealServerHelper.NewConnection("http", null);
         await connection.OpenAsync();
 
         Assert.Equal(ConnectionState.Open, connection.State);
@@ -38,9 +34,9 @@ public class RealServerTests
     [Fact]
     public async Task WebSocket_OpenAndVersion()
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        using var connection = NewConnection("ws", null);
+        using var connection = RealServerHelper.NewConnection("ws", null);
         await connection.OpenAsync();
 
         Assert.Equal(ConnectionState.Open, connection.State);
@@ -54,14 +50,14 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task Crud_RoundTrip(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        var db = NewDatabase();
+        var db = RealServerHelper.NewDatabase();
         try
         {
-            await Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
+            await RealServerHelper.Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
 
-            using var connection = NewConnection(scheme, db);
+            using var connection = RealServerHelper.NewConnection(scheme, db);
             await connection.OpenAsync();
 
             using var command = connection.CreateCommand();
@@ -95,7 +91,7 @@ public class RealServerTests
         }
         finally
         {
-            await DropDatabase(scheme, db);
+            await RealServerHelper.DropDatabase(scheme, db);
         }
     }
     #endregion
@@ -105,14 +101,14 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task DataTypes_RoundTrip(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        var db = NewDatabase();
+        var db = RealServerHelper.NewDatabase();
         try
         {
-            await Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
+            await RealServerHelper.Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
 
-            using var connection = NewConnection(scheme, db);
+            using var connection = RealServerHelper.NewConnection(scheme, db);
             await connection.OpenAsync();
             using var command = connection.CreateCommand();
 
@@ -150,7 +146,7 @@ public class RealServerTests
         }
         finally
         {
-            await DropDatabase(scheme, db);
+            await RealServerHelper.DropDatabase(scheme, db);
         }
     }
     #endregion
@@ -160,14 +156,14 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task Parameters_And_Null(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        var db = NewDatabase();
+        var db = RealServerHelper.NewDatabase();
         try
         {
-            await Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
+            await RealServerHelper.Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db}");
 
-            using var connection = NewConnection(scheme, db);
+            using var connection = RealServerHelper.NewConnection(scheme, db);
             await connection.OpenAsync();
             using var command = connection.CreateCommand();
 
@@ -189,7 +185,7 @@ public class RealServerTests
         }
         finally
         {
-            await DropDatabase(scheme, db);
+            await RealServerHelper.DropDatabase(scheme, db);
         }
     }
 
@@ -206,14 +202,14 @@ public class RealServerTests
     [Fact]
     public async Task WebSocket_MultiBlockResult()
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        var db = NewDatabase();
+        var db = RealServerHelper.NewDatabase();
         try
         {
-            await Execute("ws", null, $"CREATE DATABASE IF NOT EXISTS {db}");
+            await RealServerHelper.Execute("ws", null, $"CREATE DATABASE IF NOT EXISTS {db}");
 
-            using var connection = NewConnection("ws", db);
+            using var connection = RealServerHelper.NewConnection("ws", db);
             await connection.OpenAsync();
             using var command = connection.CreateCommand();
 
@@ -249,7 +245,7 @@ public class RealServerTests
         }
         finally
         {
-            await DropDatabase("ws", db);
+            await RealServerHelper.DropDatabase("ws", db);
         }
     }
     #endregion
@@ -259,16 +255,16 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task ChangeDatabase_SwitchesTarget(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        var db1 = NewDatabase();
-        var db2 = NewDatabase();
+        var db1 = RealServerHelper.NewDatabase();
+        var db2 = RealServerHelper.NewDatabase();
         try
         {
-            await Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db1}");
-            await Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db2}");
+            await RealServerHelper.Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db1}");
+            await RealServerHelper.Execute(scheme, null, $"CREATE DATABASE IF NOT EXISTS {db2}");
 
-            using var connection = NewConnection(scheme, db1);
+            using var connection = RealServerHelper.NewConnection(scheme, db1);
             await connection.OpenAsync();
             using var command = connection.CreateCommand();
             command.CommandText = "CREATE TABLE IF NOT EXISTS t_switch (ts TIMESTAMP, v INT)";
@@ -288,8 +284,8 @@ public class RealServerTests
         }
         finally
         {
-            await DropDatabase(scheme, db1);
-            await DropDatabase(scheme, db2);
+            await RealServerHelper.DropDatabase(scheme, db1);
+            await RealServerHelper.DropDatabase(scheme, db2);
         }
     }
 
@@ -297,9 +293,9 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task Errors_AreMappedToException(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
-        using var connection = NewConnection(scheme, null);
+        using var connection = RealServerHelper.NewConnection(scheme, null);
         await connection.OpenAsync();
         using var command = connection.CreateCommand();
 
@@ -315,11 +311,11 @@ public class RealServerTests
     [Fact]
     public async Task Authentication_WithWrongPasswordFails()
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
         using var connection = new TDengineConnection(new TDengineConnectionStringBuilder
         {
-            Server = MakeServer("http"),
+            Server = RealServerHelper.MakeServer("http"),
             Username = "root",
             Password = "wrong_password",
             Timeout = 10,
@@ -334,11 +330,11 @@ public class RealServerTests
     [MemberData(nameof(Transports))]
     public async Task TdClient_Facade(String scheme)
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
         using var client = new TdClient
         {
-            Server = MakeServer(scheme),
+            Server = RealServerHelper.MakeServer(scheme),
             Timeout = 10,
         };
 
@@ -358,10 +354,10 @@ public class RealServerTests
     [Fact]
     public async Task Factory_CreatesWorkingConnection()
     {
-        if (!Enabled) return;
+        if (!RealServerHelper.Enabled) return;
 
         using var connection = TDengineFactory.Instance.CreateConnection()!;
-        connection.ConnectionString = new TDengineConnectionStringBuilder { Server = MakeServer("http"), Timeout = 10 }.ConnectionString;
+        connection.ConnectionString = new TDengineConnectionStringBuilder { Server = RealServerHelper.MakeServer("http"), Timeout = 10 }.ConnectionString;
         await connection.OpenAsync();
 
         using var command = connection.CreateCommand();
@@ -376,54 +372,6 @@ public class RealServerTests
         Assert.Matches(@"^\d+\.\d+\.\d+\.\d+$", text);
     }
     #endregion
-
-    #region 辅助
-    private static String NewDatabase() => "nl_test_" + Guid.NewGuid().ToString("N")[..8];
-
-    /// <summary>把 TDENGINE_SERVER 的 scheme 替换为指定传输方式，端口保持不变</summary>
-    private static String MakeServer(String scheme)
-    {
-        var uri = new Uri(Server!);
-        var builder = new UriBuilder(uri)
-        {
-            Scheme = scheme,
-            Path = String.Empty,
-            Query = String.Empty,
-            Fragment = String.Empty,
-        };
-        return builder.Uri.ToString().TrimEnd('/');
-    }
-
-    private static TDengineConnection NewConnection(String scheme, String? database) => new(new TDengineConnectionStringBuilder
-    {
-        Server = MakeServer(scheme),
-        Database = database ?? String.Empty,
-        Username = "root",
-        Password = "taosdata",
-        Timeout = 10,
-        CommandTimeout = 30,
-    }.ConnectionString);
-
-    private static async Task Execute(String scheme, String? database, String sql)
-    {
-        using var connection = NewConnection(scheme, database);
-        await connection.OpenAsync();
-
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        await command.ExecuteNonQueryAsync();
-    }
-
-    private static async Task DropDatabase(String scheme, String database)
-    {
-        try
-        {
-            await Execute(scheme, null, $"DROP DATABASE IF EXISTS {database}");
-        }
-        catch
-        {
-            // 清理失败不影响测试结论
-        }
-    }
-    #endregion
 }
+
+
