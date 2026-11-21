@@ -88,7 +88,8 @@ public partial class TDengineConnection : DbConnection
             await session.OpenAsync(cancellationToken).ConfigureAwait(false);
             _session = session;
 
-            var version = session is Rest.RestSession rest ? rest.ServerVersion : String.Empty;
+            // /ws 的 conn 响应与 REST 的版本探测已经带回服务端版本，只有拿不到时才补一次查询
+            var version = session.ServerVersion;
             if (version.IsNullOrEmpty())
             {
                 var result = await session.ExecuteAsync("SELECT SERVER_VERSION()", cancellationToken).ConfigureAwait(false);

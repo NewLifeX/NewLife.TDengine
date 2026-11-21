@@ -7,13 +7,23 @@ namespace NewLife.TDengine.WebSocket;
 
 /// <summary>WebSocket 会话</summary>
 /// <remarks>
-/// 通过 taosAdapter 的 <c>/rest/ws</c> 接口执行 SQL：conn/query/fetch/fetch_block/free_result 全部使用
-/// JSON 请求与响应，fetch_block 的响应为“16 字节前缀 + raw block”的二进制消息，避免逐行 JSON 序列化。
+/// 支持 taosAdapter 的两个 WebSocket 入口：
+/// <c>/ws</c>（默认，原生二进制协议：二进制查询帧 + 取块帧自带完成标志）与 <c>/rest/ws</c>（JSON 请求 + 二进制块）。
+/// 两者都用 conn/query/fetch/free_result 一组动作；<c>/ws</c> 不可用时自动回退 <c>/rest/ws</c>。
 /// </remarks>
 public sealed class WsSession : ITdSession
 {
     /// <summary>fetch_block 二进制响应前缀长度：8 字节耗时 + 8 字节结果编号</summary>
     private const Int32 BlockHeaderSize = 16;
+
+    /// <summary>/ws 取块响应的固定头部长度（不含 Message 与 RawBlock）</summary>
+    private const Int32 NativeFetchHeaderSize = 51;
+
+    /// <summary>/ws 二进制查询动作</summary>
+    private const UInt64 NativeBinaryQuery = 6;
+
+    /// <summary>/ws 取原始块动作</summary>
+    private const UInt64 NativeFetchRawBlock = 7;
 
     private readonly TDengineConnectionStringBuilder _builder;
     private readonly TimeZoneInfo _timeZone;
@@ -29,6 +39,7 @@ public sealed class WsSession : ITdSession
     private Int64 _reqId = DateTime.Now.Ticks;
     private Boolean _opened;
     private Boolean _disposed;
+    private Boolean _native;
     private String _database;
 
     /// <summary>连接模式</summary>
@@ -64,6 +75,7 @@ public sealed class WsSession : ITdSession
         Server = endpoint.Server;
         _database = builder.Database;
         _timeZone = ResolveTimeZone(builder.Timezone);
+        _native = !String.Equals(builder.WsProtocol, "rest", StringComparison.OrdinalIgnoreCase);
         _client = CreateClient();
     }
 
@@ -87,25 +99,32 @@ public sealed class WsSession : ITdSession
         {
             if (_opened && _client.State == WebSocketState.Open) return;
 
+
             if (_client.State != WebSocketState.None)
             {
-                _receiveCts?.Cancel();
-                try { _client.Abort(); } catch { }
-                _client.Dispose();
-                _client = CreateClient();
+                ResetClient();
             }
 
-            var uri = _builder.EndPoint.WebSocketUri;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             if (_builder.Timeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.Timeout));
 
             try
             {
-                await _client.ConnectAsync(uri, cts.Token).ConfigureAwait(false);
+                try
+                {
+                    await ConnectCoreAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (_native && !cts.IsCancellationRequested && ex is WebSocketException)
+                {
+                    // 老版本 taosAdapter 没有 /ws 入口（404），回退到 /rest/ws
+                    _native = false;
+                    ResetClient();
+                    await ConnectCoreAsync(cts.Token).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
-                throw new TDengineException($"无法连接 WebSocket {uri}，请确认 taosAdapter 已启动且端口可达", ex);
+                throw new TDengineException($"无法连接 WebSocket {_builder.EndPoint.Server}，请确认 taosAdapter 已启动且端口可达", ex);
             }
 
             _receiveCts = new CancellationTokenSource();
@@ -131,6 +150,7 @@ public sealed class WsSession : ITdSession
 
             var response = await SendJsonAsync("conn", args.ToString(), cts.Token).ConfigureAwait(false);
             if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "WebSocket 连接失败");
+            if (!response.Version.IsNullOrEmpty()) ServerVersion = response.Version!;
 
             _opened = true;
             _databaseChanged = false;
@@ -139,6 +159,21 @@ public sealed class WsSession : ITdSession
         {
             _openLock.Release();
         }
+    }
+
+    /// <summary>连接 /ws 或 /rest/ws</summary>
+    private async Task ConnectCoreAsync(CancellationToken cancellationToken)
+    {
+        var uri = _builder.EndPoint.GetWebSocketUri(_native ? "/ws" : "/rest/ws");
+        await _client.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void ResetClient()
+    {
+        _receiveCts?.Cancel();
+        try { _client.Abort(); } catch { }
+        try { _client.Dispose(); } catch { }
+        _client = CreateClient();
     }
 
     /// <summary>执行 SQL</summary>
@@ -182,23 +217,39 @@ public sealed class WsSession : ITdSession
         if (query.ResultId == 0 || query.Columns.Length == 0) return new TdResult { AffectedRows = query.AffectedRows };
 
         // 先把所有二进制块收齐，按块头行数一次性分配结果数组，避免 List 扩容与 ToArray 复制
-        var blocks = new List<Byte[]>();
+        var blocks = new List<(Byte[] Data, Int32 Offset)>();
         var count = 0;
         try
         {
             while (true)
             {
-                var fetch = await FetchAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
-                if (fetch.Completed) break;
+                Byte[]? data;
+                Int32 offset;
+                if (_native)
+                {
+                    // /ws：取块响应自带完成标志，无需额外的 JSON fetch
+                    var fetch = await FetchNativeAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
+                    if (fetch.Finished || fetch.Data == null) break;
+                    data = fetch.Data;
+                    offset = fetch.Offset;
+                }
+                else
+                {
+                    var fetch = await FetchAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
+                    if (fetch.Completed) break;
 
-                var block = await FetchBlockAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
-                if (block == null || block.Length <= BlockHeaderSize) break;
+                    var block = await FetchBlockAsync(query.ResultId, cancellationToken).ConfigureAwait(false);
+                    if (block == null) break;
 
-                var rows = WsBlockReader.PeekRows(block, BlockHeaderSize);
+                    data = block;
+                    offset = BlockHeaderSize;
+                }
+
+                var rows = WsBlockReader.PeekRows(data, offset);
                 if (rows <= 0) break;
 
                 count += rows;
-                blocks.Add(block);
+                blocks.Add((data, offset));
             }
         }
         finally
@@ -207,11 +258,11 @@ public sealed class WsSession : ITdSession
         }
 
         var all = new Object?[count][];
-        var offset = 0;
+        var index = 0;
         foreach (var block in blocks)
         {
-            var reader = new WsBlockReader(block, BlockHeaderSize, block.Length, query.Columns, query.Precision, _timeZone);
-            offset += reader.ReadAll(all, offset);
+            var reader = new WsBlockReader(block.Data, block.Offset, block.Data.Length, query.Columns, query.Precision, _timeZone);
+            index += reader.ReadAll(all, index);
         }
 
         return new TdResult
@@ -223,15 +274,25 @@ public sealed class WsSession : ITdSession
 
     private async Task<WsQueryResult> QueryAsync(String sql, CancellationToken cancellationToken)
     {
-        // 直接拼装报文，避免 SQL 先写进临时字符串再复制一次
         var reqId = NextReqId();
-        var builder = new StringBuilder(48 + sql.Length + 16);
-        builder.Append("{\"action\":\"query\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture)).Append(",\"sql\":");
-        TdJson.AppendString(builder, sql);
-        builder.Append("}}");
+        WsResponse response;
+        if (_native)
+        {
+            // /ws：二进制查询帧，响应仍是 JSON（含列元数据与结果编号）
+            response = await SendAndWaitAsync(BuildNativeQueryFrame(reqId, sql), WebSocketMessageType.Binary, reqId, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // /rest/ws：JSON 查询报文，直接拼装避免 SQL 先写进临时字符串再复制一次
+            var builder = new StringBuilder(48 + sql.Length + 16);
+            builder.Append("{\"action\":\"query\",\"args\":{\"req_id\":").Append(reqId.ToString(CultureInfo.InvariantCulture)).Append(",\"sql\":");
+            TdJson.AppendString(builder, sql);
+            builder.Append("}}");
 
-        var json = builder.ToString();
-        var response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), reqId, cancellationToken).ConfigureAwait(false);
+            var json = builder.ToString();
+            response = await SendAndWaitAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, reqId, cancellationToken).ConfigureAwait(false);
+        }
+
         if (response.Code != 0) throw new TDengineException(response.Code, response.Message ?? "WebSocket 查询失败");
 
         var result = new WsQueryResult
@@ -294,6 +355,43 @@ public sealed class WsSession : ITdSession
         return data.Length <= BlockHeaderSize ? null : data;
     }
 
+    /// <summary>取一块原生二进制结果</summary>
+    /// <remarks>
+    /// /ws 的取块响应布局（小端）：Flag(8) Action(8) Version(2) Time(8) ReqID(8) Code(4) MessageLen(4)
+    /// Message(n) ResultID(8) Finished(1) [RawBlockLength(4) RawBlock]。Finished 为真时消息到 51+n 结束。
+    /// </remarks>
+    private async Task<NativeFetch> FetchNativeAsync(UInt64 resultId, CancellationToken cancellationToken)
+    {
+        var reqId = NextReqId();
+        var frame = BuildNativeFetchFrame(reqId, resultId);
+        var data = await SendAndWaitBinaryAsync(frame, WebSocketMessageType.Binary, cancellationToken).ConfigureAwait(false);
+
+        if (data.Length < NativeFetchHeaderSize) throw new TDengineException($"WebSocket 取块响应长度不足：{data.Length}");
+
+        var version = BitConverter.ToUInt16(data, 16);
+        if (version != 1) throw new TDengineException($"不支持的 WebSocket 取块响应版本 {version}");
+
+        var code = BitConverter.ToInt32(data, 34);
+        var messageLength = BitConverter.ToInt32(data, 38);
+        if (messageLength < 0 || 51 + messageLength > data.Length) throw new TDengineException("WebSocket 取块响应头部长度非法");
+
+        if (code != 0)
+        {
+            var message = messageLength > 0 ? Encoding.UTF8.GetString(data, 42, messageLength) : String.Empty;
+            throw new TDengineException(code, message.IsNullOrEmpty() ? "WebSocket fetch 失败" : message);
+        }
+
+        if (data[50 + messageLength] != 0) return new NativeFetch { Finished = true };
+
+        var offset = 55 + messageLength;
+        if (offset + 4 > data.Length) return new NativeFetch();
+
+        var blockLength = BitConverter.ToInt32(data, 51 + messageLength);
+        if (blockLength <= 0 || offset + blockLength > data.Length) return new NativeFetch();
+
+        return new NativeFetch { Data = data, Offset = offset };
+    }
+
     private async Task FreeResultAsync(UInt64 resultId, CancellationToken cancellationToken)
     {
         if (resultId == 0) return;
@@ -339,7 +437,11 @@ public sealed class WsSession : ITdSession
         await _client.SendAsync(new ArraySegment<Byte>(data), messageType, true, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<WsResponse> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken)
+    private Task<WsResponse> SendAndWaitAsync(Byte[] data, UInt64 reqId, CancellationToken cancellationToken) =>
+        SendAndWaitAsync(data, WebSocketMessageType.Text, reqId, cancellationToken);
+
+    /// <summary>发送请求并等待响应</summary>
+    private async Task<WsResponse> SendAndWaitAsync(Byte[] data, WebSocketMessageType messageType, UInt64 reqId, CancellationToken cancellationToken)
     {
         var tcs = CreateCompletionSource<WsResponse>();
         _pending[reqId] = tcs;
@@ -350,7 +452,7 @@ public sealed class WsSession : ITdSession
             tcs.TrySetCanceled();
         });
 
-        await SendAsync(data, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
+        await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -363,9 +465,44 @@ public sealed class WsSession : ITdSession
         }
     }
 
+    /// <summary>拼装 /ws 二进制查询帧：req_id(8) message_id(8) action(8) version(2) sql_len(4) sql</summary>
+    private static Byte[] BuildNativeQueryFrame(UInt64 reqId, String sql)
+    {
+        var bytes = Encoding.UTF8.GetBytes(sql);
+        var frame = new Byte[30 + bytes.Length];
+        TdBinary.WriteUInt64LE(frame, 0, reqId);
+        TdBinary.WriteUInt64LE(frame, 8, 0);
+        TdBinary.WriteUInt64LE(frame, 16, NativeBinaryQuery);
+        TdBinary.WriteUInt16LE(frame, 24, 1);
+        TdBinary.WriteInt32LE(frame, 26, bytes.Length);
+        Buffer.BlockCopy(bytes, 0, frame, 30, bytes.Length);
+
+        return frame;
+    }
+
+    /// <summary>拼装 /ws 取块帧：req_id(8) result_id(8) action(8) version(8)</summary>
+    private static Byte[] BuildNativeFetchFrame(UInt64 reqId, UInt64 resultId)
+    {
+        var frame = new Byte[32];
+        TdBinary.WriteUInt64LE(frame, 0, reqId);
+        TdBinary.WriteUInt64LE(frame, 8, resultId);
+        TdBinary.WriteUInt64LE(frame, 16, NativeFetchRawBlock);
+        TdBinary.WriteUInt64LE(frame, 24, 1);
+
+        return frame;
+    }
+
     /// <summary>发送请求并等待下一条二进制响应</summary>
     /// <remarks>fetch_block 的二进制响应不含 req_id，只能按发送顺序匹配；查询在 <see cref="_executeLock"/> 内串行执行，故同一时刻最多一个等待者。</remarks>
-    private async Task<Byte[]> SendAndWaitBinaryAsync(Byte[] data, CancellationToken cancellationToken)
+    private Task<Byte[]> SendAndWaitBinaryAsync(Byte[] data, CancellationToken cancellationToken) =>
+        SendAndWaitBinaryAsync(data, WebSocketMessageType.Text, cancellationToken);
+
+    /// <summary>发送请求并等待下一条二进制响应</summary>
+    /// <param name="data">请求内容</param>
+    /// <param name="messageType">消息类型。/rest/ws 用文本帧，/ws 取块用二进制帧</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns></returns>
+    private async Task<Byte[]> SendAndWaitBinaryAsync(Byte[] data, WebSocketMessageType messageType, CancellationToken cancellationToken)
     {
         var tcs = CreateCompletionSource<Byte[]>();
         _binaryPending = tcs;
@@ -376,7 +513,7 @@ public sealed class WsSession : ITdSession
             tcs.TrySetCanceled();
         });
 
-        await SendAsync(data, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
+        await SendAsync(data, messageType, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -519,5 +656,18 @@ public sealed class WsSession : ITdSession
     {
         public Boolean Completed { get; set; }
         public Int32 Rows { get; set; }
+    }
+
+    /// <summary>/ws 取块结果</summary>
+    private sealed class NativeFetch
+    {
+        /// <summary>结果已取完</summary>
+        public Boolean Finished { get; set; }
+
+        /// <summary>消息缓冲，raw block 位于 <see cref="Offset"/></summary>
+        public Byte[]? Data { get; set; }
+
+        /// <summary>raw block 在缓冲中的偏移</summary>
+        public Int32 Offset { get; set; }
     }
 }

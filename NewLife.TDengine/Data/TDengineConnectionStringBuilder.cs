@@ -88,6 +88,17 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
         set => this["ApplicationName"] = value;
     }
 
+    /// <summary>WebSocket 协议。<c>native</c>（默认）走 /ws 二进制查询，<c>rest</c> 走 /rest/ws JSON 查询</summary>
+    /// <remarks>
+    /// <c>/ws</c> 是 taosAdapter 的原生二进制协议入口，请求帧为二进制、取块自带完成标志；
+    /// 老版本 taosAdapter 没有该入口时，驱动会自动回退到 <c>/rest/ws</c>。
+    /// </remarks>
+    public String WsProtocol
+    {
+        get => GetString("WsProtocol", "native");
+        set => this["WsProtocol"] = value;
+    }
+
     /// <summary>连接模式</summary>
     public TdConnectionMode Mode
     {

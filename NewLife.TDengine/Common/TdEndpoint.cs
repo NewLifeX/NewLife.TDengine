@@ -46,19 +46,21 @@ public sealed class TdEndpoint
     }
 
     /// <summary>WebSocket 地址</summary>
-    public Uri WebSocketUri
+    public Uri WebSocketUri => GetWebSocketUri("/rest/ws");
+
+    /// <summary>取指定路径的 WebSocket 地址</summary>
+    /// <param name="path">接口路径，例如 <c>/rest/ws</c> 或 <c>/ws</c></param>
+    /// <returns></returns>
+    public Uri GetWebSocketUri(String path)
     {
-        get
+        var builder = new UriBuilder(Uri)
         {
-            var builder = new UriBuilder(Uri)
-            {
-                Scheme = UseSsl ? "wss" : "ws",
-                Path = "/rest/ws",
-                Query = String.Empty,
-                Fragment = String.Empty,
-            };
-            return builder.Uri;
-        }
+            Scheme = UseSsl ? "wss" : "ws",
+            Path = path,
+            Query = String.Empty,
+            Fragment = String.Empty,
+        };
+        return builder.Uri;
     }
 
     private TdEndpoint(TdConnectionMode mode, String scheme, String host, Int32 port, String server, Uri uri)

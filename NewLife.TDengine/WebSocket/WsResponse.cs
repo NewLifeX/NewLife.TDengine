@@ -33,6 +33,9 @@ internal sealed class WsResponse
     /// <summary>时间精度。0 毫秒、1 微秒、2 纳秒</summary>
     public Int32 Precision { get; set; }
 
+    /// <summary>服务端版本。仅 conn 响应携带</summary>
+    public String? Version { get; set; }
+
     /// <summary>列名</summary>
     public List<String?>? Names { get; set; }
 
@@ -118,6 +121,10 @@ internal sealed class WsResponse
             else if (reader.PropertyNameEquals("precision"u8))
             {
                 if (reader.ReadInt32(out var precision)) response.Precision = precision;
+            }
+            else if (reader.PropertyNameEquals("version"u8))
+            {
+                if (reader.ReadString(out var version)) response.Version = version;
             }
             else if (reader.PropertyNameEquals("fields_names"u8))
             {

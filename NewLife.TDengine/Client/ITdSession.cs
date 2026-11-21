@@ -15,6 +15,9 @@ public interface ITdSession : IDisposable
     /// <summary>数据库</summary>
     String Database { get; set; }
 
+    /// <summary>服务端版本。会话打开后可用，取不到时为空串</summary>
+    String ServerVersion { get; }
+
     /// <summary>打开连接</summary>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns></returns>
