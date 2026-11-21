@@ -182,6 +182,10 @@ public partial class TDengineConnection : DbConnection
         _builder.Database = databaseName;
     }
 
+    /// <summary>清空连接池中的所有空闲会话</summary>
+    /// <remarks>服务端重启、或需要彻底断开与某个地址的连接时调用；不影响正在使用的连接</remarks>
+    public static void ClearPool() => WsSessionPool.Clear();
+
     /// <summary>开始事务。TDengine 不支持事务</summary>
     /// <param name="isolationLevel">隔离级别</param>
     /// <returns></returns>

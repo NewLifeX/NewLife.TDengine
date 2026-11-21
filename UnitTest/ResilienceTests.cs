@@ -206,6 +206,36 @@ public class ResilienceTests
     }
 
     [Fact]
+    [System.ComponentModel.DisplayName("清空连接池后重新握手")]
+    public async Task Pool_ClearForcesNewSession()
+    {
+        using var server = new FakeWsServer2();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+        };
+
+        for (var i = 0; i < 2; i++)
+        {
+            using (var connection = new TDengineConnection(builder.ConnectionString))
+            {
+                await connection.OpenAsync();
+            }
+
+            // 会话此时已归还，清空后下一次打开必须重新握手
+            TDengineConnection.ClearPool();
+        }
+
+        Assert.Equal(2, server.ConnectionCount);
+    }
+
+    [Fact]
     [System.ComponentModel.DisplayName("读超时到点抛出连接级异常")]
     public async Task ReadTimeout_Throws()
     {
