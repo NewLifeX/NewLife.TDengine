@@ -81,12 +81,16 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | نقل REST | `POST /rest/sql[/db]` مع مصادقة Basic وBearer |
-| نقل WebSocket | `/rest/ws` واستعلام JSON وكتل ثنائية عبر `fetch_block` |
+| نقل WebSocket | بروتوكول `/ws` الأصلي مع التراجع إلى `/rest/ws`؛ استعلامات JSON وكتل نتائج ثنائية |
 | RPC الأصلي القديم | اتصال TDengine 2.x والاستعلام عن الإصدار |
 | المعاملات | استبدال من جهة العميل مع الهروب والتواريخ والقيم المنطقية ومصفوفات البايت |
 | الأنواع | BOOL والأعداد الصحيحة والعشرية وBINARY وNCHAR وTIMESTAMP وJSON وVARBINARY وDECIMAL وBLOB وGEOMETRY |
 | غير متزامن | `OpenAsync` / `ExecuteReaderAsync` / `ExecuteScalarAsync` / `ExecuteNonQueryAsync` |
-| المخطط | `GetSchemaTable()` للمحولات وORM |
+| تكامل ORM | `GetSchemaTable()` و`DbDataAdapter.Fill` |
+| تجمع الاتصالات | تجمع جلسات WebSocket (`Pooling` و`PoolIdleTimeout` و`ClearPool`) |
+| مرونة الاتصال | تجاوز الأعطال متعدد العناوين، إعادة اتصال تلقائية، مهل قراءة/كتابة، مهلة/إلغاء الأوامر وضغط النقل |
+| كتابة Schemaless | `WriteSchemalessAsync` مع بروتوكول الأسطر وTelnet وJSON |
+| تحضير STMT2 | `TdPreparedStatement.PrepareAsync`؛ تنفيذ الربط ينتظر إصلاحًا من الخادم |
 | المعاملات (Transactions) | لا يدعمها TDengine؛ يرفع `BeginTransaction` استثناء `NotSupportedException` |
 | وثائق متعددة اللغات | 11 لغة README وREADME مُولد لـ NuGet |
 
@@ -109,12 +113,14 @@ Console.WriteLine(result.Rows[0][0]);
 |------|---------|
 | .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
 | TDengine 3.x | REST وWebSocket عبر taosAdapter |
-| TDengine 2.x | اتصال RPC الأصلي والاستعلام عن الإصدار |
+| TDengine 2.x | اتصال RPC الأصلي والاستعلام عن الإصدار (SQL الكامل غير منفذ) |
 | taosAdapter | مطلوب لـ REST/WebSocket؛ مرفق مع حزمة خادم TDengine |
 | التبعيات الأصلية | لا توجد لـ REST/WebSocket |
 | المعاملات | غير مدعومة |
-| STMT2 وschemaless وTMQ | خارج v1؛ راجع قائمة الميزات |
-| AOT / التشذيب | لم يُتحقق منه بعد |
+| كتابة Schemaless | بروتوكول الأسطر وTelnet وJSON عبر WebSocket |
+| STMT2 | التحضير متاح؛ تنفيذ الربط ينتظر إصلاحًا في taosAdapter 3.3.6.13 |
+| TMQ | غير منفذ |
+| AOT / التشذيب | تم اختباره مع NativeAOT لـ REST وWebSocket |
 
 ## الوثائق ذات الصلة
 

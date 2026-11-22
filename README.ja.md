@@ -81,12 +81,16 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST トランスポート | `POST /rest/sql[/db]`、Basic と Bearer 認証 |
-| WebSocket トランスポート | `/rest/ws`、JSON 照会 + `fetch_block` バイナリブロック |
+| WebSocket トランスポート | `/ws` ネイティブプロトコル、`/rest/ws` へフォールバック可能。JSON 照会 + バイナリ結果ブロック |
 | 従来のネイティブ RPC | TDengine 2.x の接続ハンドシェイクとバージョン照会 |
 | パラメーター | クライアント側置換。エスケープ、日時、真偽値、バイト配列に対応 |
 | 型マッピング | BOOL、整数、浮動小数点、BINARY、NCHAR、TIMESTAMP、JSON、VARBINARY、DECIMAL、BLOB、GEOMETRY |
 | 非同期 | `OpenAsync` / `ExecuteReaderAsync` / `ExecuteScalarAsync` / `ExecuteNonQueryAsync` |
-| スキーマ | `GetSchemaTable()` をアダプターや ORM 向けに提供 |
+| ORM 統合 | `GetSchemaTable()` と `DbDataAdapter.Fill` |
+| 接続プール | WebSocket セッションプール（`Pooling`、`PoolIdleTimeout`、`ClearPool`） |
+| 接続の耐障害性 | 複数アドレスのフェイルオーバー、自動再接続、読み書きタイムアウト、コマンドタイムアウト/キャンセル、伝送圧縮 |
+| Schemaless 書き込み | `WriteSchemalessAsync`。行プロトコル、Telnet、JSON に対応 |
+| STMT2 プリペア | `TdPreparedStatement.PrepareAsync`。バインディング実行はサーバー側修正待ち |
 | トランザクション | TDengine は非対応。`BeginTransaction` は `NotSupportedException` を送出 |
 | 多言語ドキュメント | 11 言語の README と生成された NuGet README |
 
@@ -109,12 +113,14 @@ Console.WriteLine(result.Rows[0][0]);
 |------|---------|
 | .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
 | TDengine 3.x | taosAdapter 経由の REST と WebSocket |
-| TDengine 2.x | ネイティブ RPC の接続とバージョン照会 |
+| TDengine 2.x | ネイティブ RPC の接続とバージョン照会（完全な SQL は未実装） |
 | taosAdapter | REST/WebSocket に必須。TDengine サーバーパッケージに同梱 |
 | ネイティブ依存 | REST/WebSocket では不要 |
 | トランザクション | 非対応 |
-| STMT2、schemaless、TMQ | v1 対象外。機能一覧を参照 |
-| AOT / トリミング | 未検証 |
+| Schemaless 書き込み | WebSocket 経由で行プロトコル、Telnet、JSON |
+| STMT2 | プリペアは利用可能。バインディング実行は taosAdapter 3.3.6.13 の修正待ち |
+| TMQ | 未実装 |
+| AOT / トリミング | REST と WebSocket を NativeAOT でスモークテスト済み |
 
 ## 関連ドキュメント
 

@@ -79,12 +79,16 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST transport | `POST /rest/sql[/db]`, Basic and Bearer authentication |
-| WebSocket transport | `/rest/ws`, JSON query plus `fetch_block` binary blocks |
+| WebSocket transport | `/ws` native protocol with `/rest/ws` fallback; JSON queries and binary result blocks |
 | Legacy native RPC | TDengine 2.x connect handshake and server version query |
 | Parameters | Client-side substitution with escaping, timestamps and byte arrays |
 | Type mapping | BOOL, integers, floats, BINARY, NCHAR, TIMESTAMP, JSON, VARBINARY, DECIMAL, BLOB, GEOMETRY |
 | Async | `OpenAsync` / `ExecuteReaderAsync` / `ExecuteScalarAsync` / `ExecuteNonQueryAsync` |
-| Schema table | `GetSchemaTable()` for data adapters and ORMs |
+| ORM integration | `GetSchemaTable()` and `DbDataAdapter.Fill` |
+| Connection pooling | WebSocket session pool with `Pooling`, `PoolIdleTimeout` and `ClearPool` |
+| Resilience | Multi-address failover, automatic reconnect, read/write timeouts, command timeout/cancel and compression |
+| Schemaless writes | `WriteSchemalessAsync` with line protocol, Telnet and JSON |
+| STMT2 prepare | `TdPreparedStatement.PrepareAsync`; binding execution waits for a server-side fix |
 | Transactions | Not supported by TDengine; `BeginTransaction` throws `NotSupportedException` |
 | Multi-language docs | 11 README languages plus a generated NuGet README |
 
@@ -107,12 +111,14 @@ Console.WriteLine(result.Rows[0][0]);
 |------|---------|
 | .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
 | TDengine 3.x | REST and WebSocket through taosAdapter |
-| TDengine 2.x | Native RPC handshake and server version query |
+| TDengine 2.x | Native RPC handshake and server version query (full SQL not implemented) |
 | taosAdapter | Required for REST and WebSocket; included with the TDengine server package |
 | Native dependencies | None for REST and WebSocket |
 | Transactions | Not supported |
-| STMT2, schemaless, TMQ | Not in v1; tracked in the feature list |
-| AOT / trimming | Not validated yet |
+| Schemaless writes | Line protocol, Telnet and JSON through WebSocket |
+| STMT2 | Prepare supported; binding execution waits for a taosAdapter 3.3.6.13 fix |
+| TMQ | Not implemented |
+| AOT / trimming | Smoke-tested with NativeAOT for REST and WebSocket |
 
 ## Related Documentation
 

@@ -81,12 +81,16 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST 전송 | `POST /rest/sql[/db]`, Basic 및 Bearer 인증 |
-| WebSocket 전송 | `/rest/ws`, JSON 조회 + `fetch_block` 바이너리 블록 |
+| WebSocket 전송 | `/ws` 네이티브 프로토콜, `/rest/ws` 폴백 가능. JSON 조회 + 바이너리 결과 블록 |
 | 기존 네이티브 RPC | TDengine 2.x 연결 핸드셰이크와 버전 조회 |
 | 매개변수 | 클라이언트 치환, 이스케이프, 날짜, 부울, 바이트 배열 지원 |
 | 형식 매핑 | BOOL, 정수, 부동소수점, BINARY, NCHAR, TIMESTAMP, JSON, VARBINARY, DECIMAL, BLOB, GEOMETRY |
 | 비동기 | `OpenAsync` / `ExecuteReaderAsync` / `ExecuteScalarAsync` / `ExecuteNonQueryAsync` |
-| 스키마 | `GetSchemaTable()`을 어댑터와 ORM에 제공 |
+| ORM 통합 | `GetSchemaTable()` 및 `DbDataAdapter.Fill` |
+| 연결 풀 | WebSocket 세션 풀(`Pooling`, `PoolIdleTimeout`, `ClearPool`) |
+| 연결 복원력 | 다중 주소 장애 조치, 자동 재연결, 읽기/쓰기 시간 초과, 명령 시간 초과/취소, 전송 압축 |
+| Schemaless 쓰기 | `WriteSchemalessAsync`. 라인 프로토콜, Telnet, JSON 지원 |
+| STMT2 준비 | `TdPreparedStatement.PrepareAsync`. 바인딩 실행은 서버 측 수정 대기 |
 | 트랜잭션 | TDengine은 지원하지 않음. `BeginTransaction`은 `NotSupportedException` 발생 |
 | 다국어 문서 | 11개 언어 README와 생성된 NuGet README |
 
@@ -109,12 +113,14 @@ Console.WriteLine(result.Rows[0][0]);
 |------|---------|
 | .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
 | TDengine 3.x | taosAdapter를 통한 REST 및 WebSocket |
-| TDengine 2.x | 네이티브 RPC 연결과 버전 조회 |
+| TDengine 2.x | 네이티브 RPC 연결과 버전 조회(전체 SQL 미구현) |
 | taosAdapter | REST/WebSocket에 필요하며 TDengine 서버 패키지에 포함 |
 | 네이티브 의존성 | REST/WebSocket에는 없음 |
 | 트랜잭션 | 지원하지 않음 |
-| STMT2, schemaless, TMQ | v1 범위 아님. 기능 목록 참조 |
-| AOT / 트리밍 | 아직 검증되지 않음 |
+| Schemaless 쓰기 | WebSocket을 통한 라인 프로토콜, Telnet, JSON |
+| STMT2 | 준비 가능. 바인딩 실행은 taosAdapter 3.3.6.13 수정 대기 |
+| TMQ | 미구현 |
+| AOT / 트리밍 | REST 및 WebSocket을 NativeAOT로 스모크 테스트 완료 |
 
 ## 관련 문서
 

@@ -81,12 +81,16 @@ Console.WriteLine(result.Rows[0][0]);
 |---------|-------------|
 | ADO.NET | `Connection` / `Command` / `DataReader` / `Parameter` / `Factory` |
 | REST 傳輸 | `POST /rest/sql[/db]`，支援 Basic 與 Bearer 認證 |
-| WebSocket 傳輸 | `/rest/ws`，JSON 查詢 + `fetch_block` 二進位區塊 |
+| WebSocket 傳輸 | `/ws` 原生協定，可回退 `/rest/ws`；JSON 查詢 + 二進位結果區塊 |
 | 傳統原生 RPC | TDengine 2.x 連線握手與伺服器版本查詢 |
 | 參數 | 客戶端替換，支援跳脫、時間、布林與位元組陣列 |
 | 型別對應 | BOOL、整數、浮點、BINARY、NCHAR、TIMESTAMP、JSON、VARBINARY、DECIMAL、BLOB、GEOMETRY |
 | 非同步 | `OpenAsync` / `ExecuteReaderAsync` / `ExecuteScalarAsync` / `ExecuteNonQueryAsync` |
-| 架構表 | `GetSchemaTable()` 供資料適配器與 ORM 使用 |
+| ORM 整合 | `GetSchemaTable()` 與 `DbDataAdapter.Fill` |
+| 連線池 | WebSocket 連線池，支援 `Pooling`、`PoolIdleTimeout` 與 `ClearPool` |
+| 連線韌性 | 多地址故障轉移、自動重連、讀寫逾時、命令逾時/取消與傳輸壓縮 |
+| Schemaless 寫入 | `WriteSchemalessAsync`，支援行協議、Telnet 與 JSON |
+| STMT2 預編譯 | `TdPreparedStatement.PrepareAsync`；繫結執行等待伺服器端修復 |
 | 交易 | TDengine 不支援交易；`BeginTransaction` 拋 `NotSupportedException` |
 | 多語言文件 | 11 種 README 語言 + 自動產生的 NuGet README |
 
@@ -109,12 +113,14 @@ Console.WriteLine(result.Rows[0][0]);
 |------|---------|
 | .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
 | TDengine 3.x | 透過 taosAdapter 使用 REST 與 WebSocket |
-| TDengine 2.x | 原生 RPC 連線握手與伺服器版本查詢 |
+| TDengine 2.x | 原生 RPC 連線握手與伺服器版本查詢（完整 SQL 未實作） |
 | taosAdapter | REST/WebSocket 必需；隨 TDengine 伺服器軟體包提供 |
 | 本機依賴 | REST/WebSocket 無本機依賴 |
 | 交易 | 不支援 |
-| STMT2、schemaless、TMQ | v1 不包含，見功能清單 |
-| AOT / 裁剪 | 尚未驗證 |
+| Schemaless 寫入 | 透過 WebSocket 使用行協議、Telnet 與 JSON |
+| STMT2 | 預編譯可用；繫結執行等待 taosAdapter 3.3.6.13 修復 |
+| TMQ | 未實作 |
+| AOT / 裁剪 | 已用 NativeAOT 對 REST 與 WebSocket 做冒煙驗證 |
 
 ## 相關文件
 
