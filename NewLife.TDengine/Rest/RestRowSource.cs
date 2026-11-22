@@ -65,11 +65,23 @@ internal sealed class RestRowSource : ITdRowSource
         if (row < 0 || row >= _starts.Length) throw new ArgumentOutOfRangeException(nameof(row));
         if (column < 0 || column >= _columns.Length) throw new ArgumentOutOfRangeException(nameof(column));
 
-        // 实体映射会逐列取同一行，命中上次解码的整行即可免掉重复扫描（否则宽表退化为 O(列数²)）
         var cache = _cache;
-        if (Volatile.Read(ref cache.Index) == row) return cache.Values[column];
 
-        return DecodeRow(row)[column];
+        // 只取一列的场景（如 SELECT 只读某个指标）不要顺带解码整行，否则字符串列白解一遍
+        if (Volatile.Read(ref cache.Index) != row)
+        {
+            var single = ReadCell(row, column);
+            cache.Set(row, column, single);
+
+            return single;
+        }
+
+        if (cache.Decoded[column]) return cache.Values[column];
+
+        // 同一行的第二列才开始整行解码，之后逐列命中（宽表原本是 O(列数²) 次扫描）
+        DecodeRow(row);
+
+        return cache.Values[column];
     }
 
     /// <summary>读取整行</summary>
@@ -92,6 +104,25 @@ internal sealed class RestRowSource : ITdRowSource
         }
     }
 
+    /// <summary>读取单个单元格</summary>
+    /// <param name="row">行号</param>
+    /// <param name="column">列号</param>
+    /// <returns></returns>
+    private Object? ReadCell(Int32 row, Int32 column)
+    {
+        var reader = CreateRowReader(row);
+        if (!reader.BeginArray()) return null;
+
+        for (var i = 0; i < column; i++)
+        {
+            if (!reader.TryReadNextArrayItem()) return null;
+
+            reader.SkipValue();
+        }
+
+        return reader.TryReadNextArrayItem() ? RestResponseReader.ReadCell(ref reader, _columns[column]) : null;
+    }
+
     /// <summary>解码整行并写进最近行缓存</summary>
     /// <param name="row">行号</param>
     /// <returns></returns>
@@ -100,7 +131,22 @@ internal sealed class RestRowSource : ITdRowSource
         // 复用同一份缓冲，先置无效再写，写完最后发布行号，避免读到半新半旧的行
         var cache = _cache;
         Volatile.Write(ref cache.Index, -1);
-        ReadRow(row, cache.Values, cache.Values.Length);
+
+        var reader = CreateRowReader(row);
+        if (reader.BeginArray())
+        {
+            for (var i = 0; i < cache.Values.Length; i++)
+            {
+                if (!reader.TryReadNextArrayItem()) break;
+
+                // 已经单独取过的列只跳过，不重复分配
+                if (cache.Decoded[i]) reader.SkipValue();
+                else cache.Values[i] = RestResponseReader.ReadCell(ref reader, _columns[i]);
+
+                cache.Decoded[i] = true;
+            }
+        }
+
         Volatile.Write(ref cache.Index, row);
 
         return cache.Values;
@@ -110,13 +156,27 @@ internal sealed class RestRowSource : ITdRowSource
     /// <returns></returns>
     public Object?[][] Materialize() => RestResponseReader.ParseRows(_body, _dataStart, _dataLength, _starts.Length, _columns);
 
-    /// <summary>最近解码的整行。行号最后发布，多线程乱序读取最多退化为重新解码</summary>
+    /// <summary>最近访问的行。行号最后发布，多线程乱序读取最多退化为重新解码</summary>
     private sealed class RowCache
     {
         public Int32 Index = -1;
         public readonly Object?[] Values;
+        public readonly Boolean[] Decoded;
 
-        public RowCache(Int32 count) => Values = new Object?[count];
+        public RowCache(Int32 count)
+        {
+            Values = new Object?[count];
+            Decoded = new Boolean[count];
+        }
+
+        /// <summary>记录单列结果，清掉同一行此前的解码标记</summary>
+        public void Set(Int32 row, Int32 column, Object? value)
+        {
+            Volatile.Write(ref Index, -1);
+            Values[column] = value;
+            for (var i = 0; i < Decoded.Length; i++) Decoded[i] = i == column;
+            Volatile.Write(ref Index, row);
+        }
     }
 
     /// <summary>定位到指定行</summary>
