@@ -98,6 +98,23 @@ public class AdoNetTests
         Assert.Null(server.Error);
     }
 
+    [Fact(DisplayName = "多次打开关闭连接复用底层 TCP 连接")]
+    public async Task ReusesSocketAcrossSessions()
+    {
+        using var server = new FakeRestServer((_, _) => Task.FromResult((200, VersionJson)));
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var connection = new TDengineConnection($"Server={server.BaseUrl};Timeout=5");
+            await connection.OpenAsync();
+        }
+
+        var requests = server.GetRequests();
+        Assert.Equal(3, requests.Length);
+        Assert.Single(requests.Select(e => e.ClientPort).Distinct());
+        Assert.Null(server.Error);
+    }
+
     [Fact]
     public async Task AuthFailureClosesConnection()
     {

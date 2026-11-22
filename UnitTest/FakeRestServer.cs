@@ -4,7 +4,7 @@ using System.Text;
 
 namespace UnitTest;
 
-internal sealed record FakeRestRequest(String Method, String Path, String Query, String? Authorization, String Body);
+internal sealed record FakeRestRequest(String Method, String Path, String Query, String? Authorization, String Body, Int32 ClientPort);
 
 internal sealed class FakeRestServer : IDisposable
 {
@@ -65,7 +65,8 @@ internal sealed class FakeRestServer : IDisposable
                     context.Request.Url!.AbsolutePath,
                     context.Request.Url.Query,
                     context.Request.Headers["Authorization"],
-                    body);
+                    body,
+                    context.Request.RemoteEndPoint?.Port ?? 0);
                 lock (_requests) _requests.Add(request);
 
                 var (status, responseBody) = await Handler(request, _cts.Token).ConfigureAwait(false);
