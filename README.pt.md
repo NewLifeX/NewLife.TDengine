@@ -75,6 +75,34 @@ Console.WriteLine(result.Rows[0][0]);
 - **Integração com NewLife**: implementa `DbProviderFactory`, permitindo uso direto por XCode e outros consumidores ADO.NET.
 - **Licença MIT**: adequada a projetos comerciais e ambientes de substituição tecnológica.
 
+### Desempenho e comparação
+
+Os números abaixo vêm de um teste na mesma máquina contra o conector oficial de C# (`TDengine.Connector`, `protocol=WebSocket`) (BenchmarkDotNet ShortRun, TDengine 3.3.6.13, novembro de 2026; servidor em uma VM Linux local). O modo Native do conector oficial não faz parte desta comparação. Os resultados variam com hardware, rede e distribuição dos dados e servem apenas como referência; o método completo e os dados brutos estão no [relatório de desempenho](Doc/性能测试报告.md).
+
+| Cenário | NewLife.TDengine | Conector oficial de C# |
+|---------|------------------|------------------------|
+| Inserção de 1 / 1000 linhas | 0.56 / 3.84 ms, 3.4 / 247 KB alocados | 0.61 / 4.35 ms, 10.1 / 321 KB alocados |
+| Inserção de 1000 linhas em line protocol | 2.80 ms, 204 KB alocados | Sem entrada equivalente na camada ADO.NET |
+| Varredura de 1 milhão de linhas | 304 ms, 45.2 MB alocados | 327 ms, 169.7 MB alocados |
+| Leitura de todas as colunas de 100 mil linhas (mapeamento de entidades) | 49.9 ms, 7.65 MB alocados | 57.8 ms, 41.1 MB alocados |
+| Consulta pontual com conexão reutilizada | 2.04 ms, 4.93 KB alocados | 1.80 ms, 15.79 KB alocados |
+| Consulta pontual com conexão por comando | 2.32 ms, 12.8 KB alocados | 4.26 ms, 68.7 KB alocados |
+| Consulta pontual com 8 conexões em paralelo | 4.5k ops/s, 4.81 MB alocados | 5.1k ops/s, 12.38 MB alocados |
+
+No geral, escrita, leitura em massa, leitura com mapeamento de entidades e conexão por comando são iguais ou mais rápidas, com muito menos alocações. Consultas pontuais em uma única conexão e em paralelo são cerca de 11%-13% mais lentas, mas ainda usam menos memória. Agregações e consultas por janela temporal são dominadas pelo servidor e ficam praticamente iguais.
+
+Os dois drivers são complementares, não substitutos:
+
+| Aspecto | NewLife.TDengine | Conector oficial de C# |
+|---------|------------------|------------------------|
+| Conexão | REST, WebSocket (`/ws` com fallback para `/rest/ws`) e RPC 2.x legado; totalmente gerenciado | Native (padrão) e WebSocket; o modo Native exige a biblioteca cliente do TDengine |
+| Parâmetros | Parâmetros nomeados/posicionais no cliente | Binding de parâmetros STMT2 no servidor |
+| Adaptador de dados | `DbDataAdapter.Fill` e `GetSchemaTable()` | A fábrica ADO.NET não fornece `DbDataAdapter` |
+| Pool de conexões | Pool de sessões WebSocket ativado por padrão; também suporta failover, reconexão automática e timeouts de leitura/escrita | Sem pool no nível ADO.NET; cada abertura faz um novo handshake |
+| Assinatura de dados | TMQ não implementado | TMQ suportado |
+
+O conector oficial é a melhor escolha para acesso Native direto ao taosd (sem taosAdapter), binding STMT2 ou assinaturas TMQ. Este driver é a melhor escolha para implantação totalmente gerenciada, ambientes somente HTTP e integração ADO.NET/ORM como XCode e Cube. A matriz completa de recursos está na [análise de concorrentes](Doc/竞品分析.md).
+
 ## Recursos
 
 | Recurso | Descrição |
@@ -131,6 +159,7 @@ Console.WriteLine(result.Rows[0][0]);
 | [Arquitetura](Doc/架构设计.md) | Camadas, transportes, diagramas e decisões |
 | [Análise de concorrentes](Doc/竞品分析.md) | Conectores oficiais e da comunidade |
 | [Análise de protocolo](Doc/协议分析.md) | Formatos RPC 2.x, REST e WebSocket |
+| [Relatório de desempenho](Doc/性能测试报告.md) | Teste comparativo na mesma máquina contra o conector oficial de C# |
 | [README em inglês](README.md) | Documentação em inglês mantida no mesmo lote |
 
 ## Ecosystem Map

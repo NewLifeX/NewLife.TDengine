@@ -75,6 +75,34 @@ Console.WriteLine(result.Rows[0][0]);
 - **对接 NewLife 生态**：实现 `DbProviderFactory`，XCode 等 ADO.NET 使用方可直接接入。
 - **MIT 许可**：适合商业项目与信创环境。
 
+### 性能与对比
+
+以下数据来自与官方 C# 连接器（`TDengine.Connector`，`protocol=WebSocket`）的同机对比测试，使用 BenchmarkDotNet ShortRun，TDengine 3.3.6.13，2026 年 11 月（服务端运行在本地 Linux 虚拟机）；不包含官方连接器的 Native 模式。结果受硬件、网络和数据分布影响，仅供选型参考；完整方法与原始数据见[性能测试报告](Doc/性能测试报告.md)。
+
+| 场景 | NewLife.TDengine | 官方 C# 连接器 |
+|------|------------------|----------------|
+| 写入 1 行 / 1000 行 | 0.56 / 3.84 ms，分配 3.4 / 247 KB | 0.61 / 4.35 ms，分配 10.1 / 321 KB |
+| 1000 行 Schemaless 写入 | 2.80 ms，分配 204 KB | ADO.NET 层无对应入口 |
+| 扫描 100 万行 | 304 ms，分配 45.2 MB | 327 ms，分配 169.7 MB |
+| 读全列 10 万行（实体映射） | 49.9 ms，分配 7.65 MB | 57.8 ms，分配 41.1 MB |
+| 复用连接点查 | 2.04 ms，分配 4.93 KB | 1.80 ms，分配 15.79 KB |
+| 按命令建连点查 | 2.32 ms，分配 12.8 KB | 4.26 ms，分配 68.7 KB |
+| 8 连接并发点查 | 4.5k 次/秒，分配 4.81 MB | 5.1k 次/秒，分配 12.38 MB |
+
+总体上，写入、批量读、实体映射读和按命令建连场景持平或更快，分配内存明显更低；单连接点查和并发点查约慢 11%~13%，但内存占用仍更低。聚合与时间窗口查询主要由服务端决定，两侧基本持平。
+
+两者定位互补，而非替代关系：
+
+| 方面 | NewLife.TDengine | 官方 C# 连接器 |
+|------|------------------|----------------|
+| 连接方式 | REST、WebSocket（`/ws`，可回退 `/rest/ws`）、旧版 2.x RPC；全托管 | Native（默认）与 WebSocket；Native 模式需要安装 TDengine 客户端库 |
+| 参数绑定 | 客户端命名/位置参数 | 服务端 STMT2 参数绑定 |
+| 数据适配器 | 提供 `DbDataAdapter.Fill` 与 `GetSchemaTable()` | ADO.NET 工厂未提供 `DbDataAdapter` |
+| 连接池 | 默认开启 WebSocket 会话池，并支持故障转移、自动重连与读写超时 | 无 ADO.NET 层连接池；每次打开都会重新握手 |
+| 数据订阅 | 未实现 TMQ | 支持 TMQ |
+
+需要 Native 直连 taosd（不经 taosAdapter）、STMT2 绑定或 TMQ 订阅时，官方连接器更合适；需要纯托管部署、只开放 HTTP 的环境，或 XCode、Cube 等 ADO.NET/ORM 集成时，本项目更合适。完整能力矩阵见[竞品分析](Doc/竞品分析.md)。
+
 ## 功能特性
 
 | 特性 | 说明 |
@@ -131,6 +159,7 @@ Console.WriteLine(result.Rows[0][0]);
 | [架构设计](Doc/架构设计.md) | 分层、传输、时序图与设计决策 |
 | [竞品分析](Doc/竞品分析.md) | 官方与社区 TDengine 连接器对比 |
 | [协议分析](Doc/协议分析.md) | 原生 RPC 2.x、REST 与 WebSocket 线格式 |
+| [性能测试报告](Doc/性能测试报告.md) | 与官方 C# 连接器的同机基准测试 |
 | [English README](README.md) | 英文文档，与本文件同批维护 |
 
 ## Ecosystem Map

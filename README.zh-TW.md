@@ -75,6 +75,34 @@ Console.WriteLine(result.Rows[0][0]);
 - **對接 NewLife 生態**：實作 `DbProviderFactory`，XCode 等 ADO.NET 使用方可直接接入。
 - **MIT 授權**：適合商業專案與信創環境。
 
+### 效能與對比
+
+以下數據來自與官方 C# 連接器（`TDengine.Connector`，`protocol=WebSocket`）的同機對比測試，使用 BenchmarkDotNet ShortRun，TDengine 3.3.6.13，2026 年 11 月（伺服器端執行於本機 Linux 虛擬機）；不包含官方連接器的 Native 模式。結果受硬體、網路與資料分布影響，僅供選型參考；完整方法與原始資料見[效能測試報告](Doc/性能测试报告.md)。
+
+| 情境 | NewLife.TDengine | 官方 C# 連接器 |
+|------|------------------|----------------|
+| 寫入 1 筆 / 1000 筆 | 0.56 / 3.84 ms，配置 3.4 / 247 KB | 0.61 / 4.35 ms，配置 10.1 / 321 KB |
+| 1000 筆 Schemaless 寫入 | 2.80 ms，配置 204 KB | ADO.NET 層無對應入口 |
+| 掃描 100 萬筆 | 304 ms，配置 45.2 MB | 327 ms，配置 169.7 MB |
+| 讀取全欄位 10 萬筆（實體對應） | 49.9 ms，配置 7.65 MB | 57.8 ms，配置 41.1 MB |
+| 重複使用連線點查 | 2.04 ms，配置 4.93 KB | 1.80 ms，配置 15.79 KB |
+| 每道命令建立連線點查 | 2.32 ms，配置 12.8 KB | 4.26 ms，配置 68.7 KB |
+| 8 連線並行點查 | 4.5k 次/秒，配置 4.81 MB | 5.1k 次/秒，配置 12.38 MB |
+
+整體而言，寫入、批次讀取、實體對應讀取與每道命令建立連線等情境持平或更快，配置記憶體明顯更低；單一連線點查與並行點查約慢 11%~13%，但記憶體用量仍較低。聚合與時間視窗查詢主要由伺服器端決定，兩側大致持平。
+
+兩者定位互補，而非替代關係：
+
+| 方面 | NewLife.TDengine | 官方 C# 連接器 |
+|------|------------------|----------------|
+| 連線方式 | REST、WebSocket（`/ws`，可回退 `/rest/ws`）、舊版 2.x RPC；全託管 | Native（預設）與 WebSocket；Native 模式需要安裝 TDengine 客戶端程式庫 |
+| 參數繫結 | 客戶端命名/位置參數 | 伺服器端 STMT2 參數繫結 |
+| 資料適配器 | 提供 `DbDataAdapter.Fill` 與 `GetSchemaTable()` | ADO.NET 工廠未提供 `DbDataAdapter` |
+| 連線池 | 預設開啟 WebSocket 連線池，並支援故障轉移、自動重連與讀寫逾時 | 無 ADO.NET 層連線池；每次開啟都會重新握手 |
+| 資料訂閱 | 未實作 TMQ | 支援 TMQ |
+
+需要 Native 直連 taosd（不經 taosAdapter）、STMT2 繫結或 TMQ 訂閱時，官方連接器更合適；需要純託管部署、僅開放 HTTP 的環境，或 XCode、Cube 等 ADO.NET/ORM 整合時，本專案更合適。完整能力矩陣見[競品分析](Doc/竞品分析.md)。
+
 ## 功能特性
 
 | 特性 | 說明 |
@@ -131,6 +159,7 @@ Console.WriteLine(result.Rows[0][0]);
 | [架構設計](Doc/架构设计.md) | 分層、傳輸、時序圖與設計決策 |
 | [競品分析](Doc/竞品分析.md) | 官方與社群 TDengine 連接器對比 |
 | [協定分析](Doc/协议分析.md) | 原生 RPC 2.x、REST 與 WebSocket 線格式 |
+| [效能測試報告](Doc/性能测试报告.md) | 與官方 C# 連接器的同機基準測試 |
 | [English README](README.md) | 英文文件，與本檔案同批維護 |
 
 ## Ecosystem Map
