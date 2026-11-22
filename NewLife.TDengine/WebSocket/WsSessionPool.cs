@@ -14,20 +14,26 @@ internal static class WsSessionPool
     /// <summary>每个连接字符串最多缓存的空闲会话数</summary>
     private const Int32 MaxIdle = 8;
 
-    private static readonly ConcurrentDictionary<String, ConcurrentBag<WsSession>> _idle = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<String, ConcurrentBag<IdleSession>> _idle = new(StringComparer.Ordinal);
 
     /// <summary>取一个可用会话，没有空闲会话时返回 <see langword="null"/></summary>
     /// <param name="key">连接字符串</param>
+    /// <param name="idleSeconds">空闲超时（秒），0 表示不过期</param>
     /// <returns></returns>
-    public static WsSession? Rent(String key)
+    public static WsSession? Rent(String key, Int32 idleSeconds)
     {
         if (key.IsNullOrEmpty() || !_idle.TryGetValue(key, out var bag)) return null;
 
-        while (bag.TryTake(out var session))
+        while (bag.TryTake(out var entry))
         {
-            if (session.CanPool) return session;
+            var session = entry.Session;
+            if (!session.CanPool || IsExpired(entry.Tick, idleSeconds))
+            {
+                session.TryDispose();
+                continue;
+            }
 
-            session.TryDispose();
+            return session;
         }
 
         return null;
@@ -46,14 +52,14 @@ internal static class WsSessionPool
             return;
         }
 
-        var bag = _idle.GetOrAdd(key, _ => new ConcurrentBag<WsSession>());
+        var bag = _idle.GetOrAdd(key, _ => new ConcurrentBag<IdleSession>());
         if (bag.Count >= MaxIdle)
         {
             session.TryDispose();
             return;
         }
 
-        bag.Add(session);
+        bag.Add(new IdleSession(session, Runtime.TickCount64));
     }
 
     /// <summary>清空所有空闲会话</summary>
@@ -61,9 +67,32 @@ internal static class WsSessionPool
     {
         foreach (var item in _idle)
         {
-            while (item.Value.TryTake(out var session)) session.TryDispose();
+            while (item.Value.TryTake(out var entry)) entry.Session.TryDispose();
         }
 
         _idle.Clear();
+    }
+
+    private static Boolean IsExpired(Int64 tick, Int32 idleSeconds)
+    {
+        if (idleSeconds <= 0) return false;
+
+        return Runtime.TickCount64 - tick >= idleSeconds * 1000L;
+    }
+
+    /// <summary>空闲会话及其归还时刻</summary>
+    private readonly struct IdleSession
+    {
+        /// <summary>会话</summary>
+        public WsSession Session { get; }
+
+        /// <summary>归还时刻（毫秒计数）</summary>
+        public Int64 Tick { get; }
+
+        public IdleSession(WsSession session, Int64 tick)
+        {
+            Session = session;
+            Tick = tick;
+        }
     }
 }

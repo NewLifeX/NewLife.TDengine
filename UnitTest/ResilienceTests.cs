@@ -236,6 +236,43 @@ public class ResilienceTests
     }
 
     [Fact]
+    [System.ComponentModel.DisplayName("空闲超时的会话不再复用")]
+    public async Task Pool_ExpiresIdleSession()
+    {
+        using var server = new FakeWsServer2();
+        server.Start();
+
+        var builder = new TDengineConnectionStringBuilder
+        {
+            Server = $"ws://127.0.0.1:{server.Port}",
+            Username = "root",
+            Password = "taosdata",
+            Timeout = 5,
+            CommandTimeout = 5,
+            PoolIdleTimeout = 1,
+        };
+
+        using (var connection = new TDengineConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+        }
+
+        // 超过 1 秒空闲后，池里的会话应被丢弃并重新握手
+        await Task.Delay(1200);
+
+        using (var connection = new TDengineConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT v FROM t";
+            Assert.Equal(7, Convert.ToInt32(command.ExecuteScalar()));
+        }
+
+        Assert.Equal(2, server.ConnectionCount);
+    }
+
+    [Fact]
     [System.ComponentModel.DisplayName("读超时到点抛出连接级异常")]
     public async Task ReadTimeout_Throws()
     {

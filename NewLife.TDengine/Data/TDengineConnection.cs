@@ -120,7 +120,7 @@ public partial class TDengineConnection : DbConnection
         var poolKey = builder.Pooling ? builder.ConnectionString : null;
 
         // 先取池里的空闲会话，省掉 TCP 建连、WebSocket 升级与 conn 握手
-        var pooled = poolKey == null ? null : WsSessionPool.Rent(poolKey);
+        var pooled = poolKey == null ? null : WsSessionPool.Rent(poolKey, _builder.PoolIdleTimeout);
         if (pooled != null)
         {
             _session = pooled;

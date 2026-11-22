@@ -107,6 +107,14 @@ public class TDengineConnectionStringBuilder : DbConnectionStringBuilder
         set => this["Pooling"] = value;
     }
 
+    /// <summary>空闲会话在池中的最长保留时间（秒），默认 300 秒，0 表示不过期</summary>
+    /// <remarks>超时的会话在下次取用时释放，避免长跑进程把服务端连接一直占着</remarks>
+    public Int32 PoolIdleTimeout
+    {
+        get => GetInt32("PoolIdleTimeout", 300);
+        set => this["PoolIdleTimeout"] = value;
+    }
+
     /// <summary>是否故障转移。配置多个地址时，连接失败或断线后切换下一个地址，默认开启</summary>
     public Boolean Failover
     {
