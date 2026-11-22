@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -76,7 +77,11 @@ public sealed class RestSession : ITdSession
         if (sql.IsNullOrWhiteSpace()) throw new ArgumentException("SQL 语句不能为空", nameof(sql));
 
         var url = BuildUri();
-        using var content = new StringContent(sql, Encoding.UTF8, "text/plain");
+
+        // 请求体编码进池化缓冲：大批量写入时 SQL 文本可达数十 KB，避免每次命令新建一份字节数组
+        var byteCount = Encoding.UTF8.GetByteCount(sql);
+        var buffer = ArrayPool<Byte>.Shared.Rent(byteCount);
+        var written = Encoding.UTF8.GetBytes(sql, 0, sql.Length, buffer, 0);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (_builder.CommandTimeout > 0) cts.CancelAfter(TimeSpan.FromSeconds(_builder.CommandTimeout));
 
@@ -84,6 +89,8 @@ public sealed class RestSession : ITdSession
         Byte[] body;
         try
         {
+            using var content = new ByteArrayContent(buffer, 0, written);
+            content.Headers.ContentType = new MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" };
             response = await _client.PostAsync(url, content, cts.Token).ConfigureAwait(false);
             body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         }
@@ -94,6 +101,10 @@ public sealed class RestSession : ITdSession
         catch (HttpRequestException ex)
         {
             throw new TDengineException($"无法连接 REST 服务 {url}，请确认 taosAdapter 已启动且端口可达", ex);
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(buffer);
         }
 
         using (response)
