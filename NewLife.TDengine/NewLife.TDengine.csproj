@@ -24,11 +24,12 @@
   <PropertyGroup>
     <PackageId>$(AssemblyName)</PackageId>
     <Authors>$(Company)</Authors>
+    <PackageReleaseNotes>基于 NewLife.Core 12 全量重写为纯托管 ADO.NET 驱动，net45~net11.0 零本机依赖并支持 NativeAOT；REST/WebSocket/原生 RPC 三种传输按 URI 自动切换，WebSocket 默认走 /ws 原生二进制协议并回退 /rest/ws；新增 WebSocket 会话池、ClearPool、多地址故障转移、自动重连、读写超时与传输压缩；新增 Schemaless 写入（行协议/Telnet/JSON）与 STMT2 预编译；结果集按需解码，读取 1 万行分配从 1064.7 KB 降至 126.9 KB；100 万行扫描 304 ms/45.2 MB，优于官方 C# 连接器 327 ms/169.7 MB；修复 WebSocket 多列块偏移、NCHAR 解码、参数索引器栈溢出与响应死锁等问题</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/NewLifeX/NewLife.TDengine</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.TDengine</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>TDengine;taos;ADO.NET;database;driver;client;time-series;IoT;REST;WebSocket;RPC;MIT;XCode;国产;信创;时序数据库;NewLife;$(AssemblyName)</PackageTags>
+    <PackageTags>TDengine;taos;ADO.NET;database;driver;client;time-series;IoT;REST;WebSocket;RPC;Schemaless;NativeAOT;MIT;XCode;国产;信创;时序数据库;NewLife;$(AssemblyName)</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -43,7 +44,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="NewLife.Core" Version="12.0.2026.1121-beta0924" />
+    <PackageReference Include="NewLife.Core" Version="12.1.2026.1201" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NewLife" />
