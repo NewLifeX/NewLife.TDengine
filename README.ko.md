@@ -6,7 +6,7 @@
 ![NuGet](https://img.shields.io/nuget/v/NewLife.TDengine?logo=nuget)
 ![NuGet prerelease](https://img.shields.io/nuget/vpre/NewLife.TDengine?label=dev%20nuget&logo=nuget)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
-![TFM](https://img.shields.io/badge/TFM-8%20%28net45%20%E2%86%92%20net11.0%29-512BD4?logo=dotnet)
+![TFM](https://img.shields.io/badge/TFM-6%20%28net45%20%E2%86%92%20net10.0%29-512BD4?logo=dotnet)
 ![modes](https://img.shields.io/badge/modes-REST%20%7C%20WebSocket%20%7C%20Native%20RPC-orange)
 [![contributors](https://img.shields.io/github/contributors/NewLifeX/NewLife.TDengine?logo=github)](https://github.com/NewLifeX/NewLife.TDengine/graphs/contributors)
 
@@ -139,7 +139,7 @@ Native 직접 연결(taosAdapter 미경유), STMT2 바인딩 또는 TMQ 구독�
 
 | 항목 | 지원 |
 |------|---------|
-| .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
+| .NET | `net45` / `net461` / `netstandard2.0` / `net6.0` / `net8.0` / `net10.0` |
 | TDengine 3.x | taosAdapter를 통한 REST 및 WebSocket |
 | TDengine 2.x | 네이티브 RPC 연결과 버전 조회(전체 SQL 미구현) |
 | taosAdapter | REST/WebSocket에 필요하며 TDengine 서버 패키지에 포함 |

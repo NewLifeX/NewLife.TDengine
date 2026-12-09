@@ -6,7 +6,7 @@
 ![NuGet](https://img.shields.io/nuget/v/NewLife.TDengine?logo=nuget)
 ![NuGet prerelease](https://img.shields.io/nuget/vpre/NewLife.TDengine?label=dev%20nuget&logo=nuget)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
-![TFM](https://img.shields.io/badge/TFM-8%20%28net45%20%E2%86%92%20net11.0%29-512BD4?logo=dotnet)
+![TFM](https://img.shields.io/badge/TFM-6%20%28net45%20%E2%86%92%20net10.0%29-512BD4?logo=dotnet)
 ![modes](https://img.shields.io/badge/modes-REST%20%7C%20WebSocket%20%7C%20Native%20RPC-orange)
 [![contributors](https://img.shields.io/github/contributors/NewLifeX/NewLife.TDengine?logo=github)](https://github.com/NewLifeX/NewLife.TDengine/graphs/contributors)
 
@@ -14,7 +14,7 @@
 🌐 [English](README.md) | [繁體中文](README.zh-TW.md) | [Español](README.es.md) | [Deutsch](README.de.md) | [日本語](README.ja.md) | [Français](README.fr.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [한국어](README.ko.md) | [العربية](README.ar.md)
 <!-- lang:end -->
 
-**NewLife.TDengine** 是新生命团队推出的纯 C# TDengine ADO.NET 驱动。驱动根据服务端地址自动选择传输方式：`http://` 走 REST，`ws://` 走 WebSocket，`tcp://` 走传统原生 RPC。REST 与 WebSocket 经由 **taosAdapter**（6041 端口）访问，不需要本机动态库；原生 RPC 面向旧版 **TDengine 2.x**。本项目采用 MIT 许可，目标框架覆盖 `net45` 到 `net11.0`，并通过 `DbProviderFactory` 接入 NewLife 数据生态。
+**NewLife.TDengine** 是新生命团队推出的纯 C# TDengine ADO.NET 驱动。驱动根据服务端地址自动选择传输方式：`http://` 走 REST，`ws://` 走 WebSocket，`tcp://` 走传统原生 RPC。REST 与 WebSocket 经由 **taosAdapter**（6041 端口）访问，不需要本机动态库；原生 RPC 面向旧版 **TDengine 2.x**。本项目采用 MIT 许可，目标框架覆盖 `net45` 到 `net10.0`，并通过 `DbProviderFactory` 接入 NewLife 数据生态。
 
 **目录**: 快速开始 · 连接模式 · 功能特性 · 数据类型 · 兼容性 · 相关文档 · 生态版图 · 新生命开发团队 · 许可证
 
@@ -139,7 +139,7 @@ Console.WriteLine(result.Rows[0][0]);
 
 | 项目 | 支持情况 |
 |------|---------|
-| .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
+| .NET | `net45` / `net461` / `netstandard2.0` / `net6.0` / `net8.0` / `net10.0` |
 | TDengine 3.x | 通过 taosAdapter 使用 REST 与 WebSocket |
 | TDengine 2.x | 原生 RPC 连接握手与服务端版本查询（完整 SQL 未实现） |
 | taosAdapter | REST/WebSocket 必需；随 TDengine 服务端软件包提供 |

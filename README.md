@@ -6,7 +6,7 @@
 ![NuGet](https://img.shields.io/nuget/v/NewLife.TDengine?logo=nuget)
 ![NuGet prerelease](https://img.shields.io/nuget/vpre/NewLife.TDengine?label=dev%20nuget&logo=nuget)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
-![TFM](https://img.shields.io/badge/TFM-8%20%28net45%20%E2%86%92%20net11.0%29-512BD4?logo=dotnet)
+![TFM](https://img.shields.io/badge/TFM-6%20%28net45%20%E2%86%92%20net10.0%29-512BD4?logo=dotnet)
 ![modes](https://img.shields.io/badge/modes-REST%20%7C%20WebSocket%20%7C%20Native%20RPC-orange)
 [![contributors](https://img.shields.io/github/contributors/NewLifeX/NewLife.TDengine?logo=github)](https://github.com/NewLifeX/NewLife.TDengine/graphs/contributors)
 
@@ -14,7 +14,7 @@
 🌐 [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Español](README.es.md) | [Deutsch](README.de.md) | [日本語](README.ja.md) | [Français](README.fr.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [한국어](README.ko.md) | [العربية](README.ar.md)
 <!-- lang:end -->
 
-**NewLife.TDengine** is a pure C# ADO.NET driver for TDengine from the NewLife team. The transport is selected from the server URI: `http://` uses the REST API, `ws://` uses WebSocket, and `tcp://` uses the legacy native RPC protocol. REST and WebSocket go through **taosAdapter** (port 6041) and need no native library; native RPC targets legacy **TDengine 2.x**. The package is MIT licensed, targets `net45` through `net11.0`, and integrates with the NewLife data stack through `DbProviderFactory`.
+**NewLife.TDengine** is a pure C# ADO.NET driver for TDengine from the NewLife team. The transport is selected from the server URI: `http://` uses the REST API, `ws://` uses WebSocket, and `tcp://` uses the legacy native RPC protocol. REST and WebSocket go through **taosAdapter** (port 6041) and need no native library; native RPC targets legacy **TDengine 2.x**. The package is MIT licensed, targets `net45` through `net10.0`, and integrates with the NewLife data stack through `DbProviderFactory`.
 
 **Contents**: [Quick Start](#quick-start) · [Connection Modes](#connection-modes) · [Features](#features) · [Data Types](#data-types) · [Compatibility](#compatibility) · [Related Documentation](#related-documentation) · [Ecosystem Map](#ecosystem-map) · [Team](#team) · [License](#license)
 
@@ -137,7 +137,7 @@ The official connector is the better choice for direct Native access to taosd (w
 
 | Item | Support |
 |------|---------|
-| .NET | `net45` / `net461` / `netstandard2.0` / `netstandard2.1` / `net6.0` / `net8.0` / `net10.0` / `net11.0` |
+| .NET | `net45` / `net461` / `netstandard2.0` / `net6.0` / `net8.0` / `net10.0` |
 | TDengine 3.x | REST and WebSocket through taosAdapter |
 | TDengine 2.x | Native RPC handshake and server version query (full SQL not implemented) |
 | taosAdapter | Required for REST and WebSocket; included with the TDengine server package |
