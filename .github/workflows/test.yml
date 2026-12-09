@@ -7,6 +7,7 @@ on:
       - 'NewLife.TDengine/**'
       - 'UnitTest/**'
       - 'Test/**'
+      - 'AotTest/**'
       - 'Doc/**'
       - 'README*.md'
       - 'readme-*.json'
@@ -18,6 +19,7 @@ on:
       - 'NewLife.TDengine/**'
       - 'UnitTest/**'
       - 'Test/**'
+      - 'AotTest/**'
       - 'Doc/**'
       - 'README*.md'
       - 'readme-*.json'
@@ -34,7 +36,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest ]
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+            exe: ./Bin/AotSmoke/net10.0/linux-x64/publish/AotTest
+          - os: windows-latest
+            rid: win-x64
+            exe: ./Bin/AotSmoke/net10.0/win-x64/publish/AotTest.exe
 
     steps:
     - uses: actions/checkout@v7
@@ -48,6 +56,11 @@ jobs:
           11.x
     - name: Build
       run: dotnet build NewLife.TDengine.slnx -c Release --nologo
+    - name: AOT publish
+      # TrimmerSingleWarn=false 让每条裁剪告警单独报告，便于定位；AOT 冒烟已内置本地用例，无服务端也能验证
+      run: dotnet publish AotTest/AotTest.csproj -c Release -r ${{ matrix.rid }} --nologo
+    - name: AOT smoke
+      run: ${{ matrix.exe }}
     - name: Test
       run: dotnet test UnitTest/UnitTest.csproj -c Release --no-build --nologo
 
