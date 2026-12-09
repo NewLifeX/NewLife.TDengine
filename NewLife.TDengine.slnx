@@ -21,4 +21,5 @@
   <Project Path="NewLife.TDengine/NewLife.TDengine.csproj" />
   <Project Path="Test/Test.csproj" />
   <Project Path="UnitTest/UnitTest.csproj" />
+  <Project Path="AotTest/AotTest.csproj" />
 </Solution>

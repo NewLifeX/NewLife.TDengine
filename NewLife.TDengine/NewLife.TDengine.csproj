@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net45;net461;netstandard2.0;netstandard2.1;net6.0;net8.0;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks>net45;net461;netstandard2.0;net6.0;net8.0;net10.0</TargetFrameworks>
     <AssemblyTitle>NewLife TDengine Driver</AssemblyTitle>
     <Description>纯托管 TDengine ADO.NET 驱动，支持 REST、WebSocket 与传统原生 RPC 三种连接模式，按 URI scheme 自动识别，零本机依赖。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme.</Description>
-    <PackageDescription>纯托管 TDengine ADO.NET 驱动，支持 REST（http://）、WebSocket（ws://）与传统原生 RPC（tcp://）三种连接模式，按 URI scheme 自动识别；零本机依赖，支持 net45~net11。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme; zero native dependencies, net45~net11.</PackageDescription>
+    <PackageDescription>纯托管 TDengine ADO.NET 驱动，支持 REST（http://）、WebSocket（ws://）与传统原生 RPC（tcp://）三种连接模式，按 URI scheme 自动识别；零本机依赖，支持 net45~net10。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme; zero native dependencies, net45~net10.</PackageDescription>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 NewLife</Copyright>
     <VersionPrefix>1.0</VersionPrefix>
@@ -24,7 +24,7 @@
   <PropertyGroup>
     <PackageId>$(AssemblyName)</PackageId>
     <Authors>$(Company)</Authors>
-    <PackageReleaseNotes>基于 NewLife.Core 12 全量重写为纯托管 ADO.NET 驱动，net45~net11.0 零本机依赖并支持 NativeAOT；REST/WebSocket/原生 RPC 三种传输按 URI 自动切换，WebSocket 默认走 /ws 原生二进制协议并回退 /rest/ws；新增 WebSocket 会话池、ClearPool、多地址故障转移、自动重连、读写超时与传输压缩；新增 Schemaless 写入（行协议/Telnet/JSON）与 STMT2 预编译；结果集按需解码，读取 1 万行分配从 1064.7 KB 降至 126.9 KB；100 万行扫描 304 ms/45.2 MB，优于官方 C# 连接器 327 ms/169.7 MB；修复 WebSocket 多列块偏移、NCHAR 解码、参数索引器栈溢出与响应死锁等问题</PackageReleaseNotes>
+    <PackageReleaseNotes>基于 NewLife.Core 12 全量重写为纯托管 ADO.NET 驱动，net45~net10.0 零本机依赖并支持 NativeAOT；REST/WebSocket/原生 RPC 三种传输按 URI 自动切换，WebSocket 默认走 /ws 原生二进制协议并回退 /rest/ws；新增 WebSocket 会话池、ClearPool、多地址故障转移、自动重连、读写超时与传输压缩；新增 Schemaless 写入（行协议/Telnet/JSON）与 STMT2 预编译；结果集按需解码，读取 1 万行分配从 1064.7 KB 降至 126.9 KB；100 万行扫描 304 ms/45.2 MB，优于官方 C# 连接器 327 ms/169.7 MB；修复 WebSocket 多列块偏移、NCHAR 解码、参数索引器栈溢出与响应死锁等问题</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/NewLifeX/NewLife.TDengine</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.TDengine</RepositoryUrl>
@@ -44,7 +44,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="NewLife.Core" Version="12.1.2026.1201" />
+    <PackageReference Include="NewLife.Core" Version="12.1.2026.1209-beta0232" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="NewLife" />
