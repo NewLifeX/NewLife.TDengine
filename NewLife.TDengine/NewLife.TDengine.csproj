@@ -24,7 +24,7 @@
   <PropertyGroup>
     <PackageId>$(AssemblyName)</PackageId>
     <Authors>$(Company)</Authors>
-    <PackageReleaseNotes>基于 NewLife.Core 12 全量重写为纯托管 ADO.NET 驱动，net45~net10.0 零本机依赖并支持 NativeAOT；REST/WebSocket/原生 RPC 三种传输按 URI 自动切换，WebSocket 默认走 /ws 原生二进制协议并回退 /rest/ws；新增 WebSocket 会话池、ClearPool、多地址故障转移、自动重连、读写超时与传输压缩；新增 Schemaless 写入（行协议/Telnet/JSON）与 STMT2 预编译；结果集按需解码，读取 1 万行分配从 1064.7 KB 降至 126.9 KB；100 万行扫描 304 ms/45.2 MB，优于官方 C# 连接器 327 ms/169.7 MB；修复 WebSocket 多列块偏移、NCHAR 解码、参数索引器栈溢出与响应死锁等问题</PackageReleaseNotes>
+    <PackageReleaseNotes>目标框架收敛为 net45~net10.0，与生态和文档保持一致；NativeAOT 冒烟新增连接串、地址解析、参数、工厂与失败路径等离线用例，CI 在 Ubuntu 与 Windows 每次构建执行 AOT 发布与冒烟；开启 TrimmerSingleWarn=false 逐条报告裁剪告警；同步 11 种语言 README、NuGet 包说明与生态版图；依赖升级：NewLife.Core 12.2.2027.101、Microsoft.SourceLink.GitHub 11.0.101、Microsoft.NET.Test.Sdk 18.13.0、xunit.runner.visualstudio 4.0.2、coverlet.collector 10.1.1、BenchmarkDotNet 0.15.8</PackageReleaseNotes>
     <PackageProjectUrl>https://github.com/NewLifeX/NewLife.TDengine</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.TDengine</RepositoryUrl>

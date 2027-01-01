@@ -1,5 +1,22 @@
 # NewLife.TDengine 版本更新记录
 
+## v1.0.2027.0101 (2027-01-01)
+
+### 兼容性
+- **目标框架收敛**：主包目标框架收敛为 net45、net461、netstandard2.0、net6.0、net8.0、net10.0，与生态和目标框架文档保持一致；解决方案纳入 AOT 冒烟工程。
+
+### 测试与质量
+- **NativeAOT 离线冒烟**：冒烟用例新增连接串、地址解析、参数、工厂与失败路径等本地验证，无需 TDengine 服务端即可运行；开启 TrimmerSingleWarn=false 逐条报告裁剪告警。
+- **CI 强化**：测试工作流在 Ubuntu 与 Windows 上每次构建执行 AOT 发布与冒烟，再运行单元测试。
+
+### 文档与协作
+- **文档同步**：README 全语种更新目标框架说明与生态版图，架构设计与功能清单回流目标框架收敛和 AOT 门禁；同步 11 种语言 README 与 NuGet 包说明。
+
+### 依赖更新
+- **NewLife.Core 12.2.2027.101**：由 `12.1.2026.1209-beta0232` 预发布版升级为最新正式版，正式包不再引用预发布上游；Microsoft.SourceLink.GitHub 11.0.101、Microsoft.NET.Test.Sdk 18.13.0、xunit.runner.visualstudio 4.0.2、coverlet.collector 10.1.1、BenchmarkDotNet 0.15.8 同步升级至最新正式版，xunit 2.9.3 与 TDengine.Connector 3.2.1 已是最新正式版。
+
+---
+
 ## v1.0.2026.1201 (2026-12-01)
 
 ### 驱动重建
