@@ -5,7 +5,7 @@
     <Description>纯托管 TDengine ADO.NET 驱动，支持 REST、WebSocket 与传统原生 RPC 三种连接模式，按 URI scheme 自动识别，零本机依赖。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme.</Description>
     <PackageDescription>纯托管 TDengine ADO.NET 驱动，支持 REST（http://）、WebSocket（ws://）与传统原生 RPC（tcp://）三种连接模式，按 URI scheme 自动识别；零本机依赖，支持 net45~net10。Pure managed ADO.NET driver for TDengine with REST, WebSocket and legacy native RPC transports selected by URI scheme; zero native dependencies, net45~net10.</PackageDescription>
     <Company>新生命开发团队</Company>
-    <Copyright>©2002-2026 NewLife</Copyright>
+    <Copyright>©2002-2027 NewLife</Copyright>
     <VersionPrefix>1.0</VersionPrefix>
     <VersionSuffix>$([System.DateTime]::Now.ToString(`yyyy.MMdd`))</VersionSuffix>
     <Version>$(VersionPrefix).$(VersionSuffix)</Version>
